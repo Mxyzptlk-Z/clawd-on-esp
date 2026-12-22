@@ -1,0 +1,14 @@
+.DS_Store
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+build/
+backups/
+*.bin
+*.elf
+*.map
+sdkconfig
+sdkconfig.old
+managed_components/

@@ -1,0 +1,9 @@
+// ===== clawd-headphones-groove.svg: 31 rects, 0 circles =====
+// ===== clawd-working-typing.svg: 62 rects, 0 circles =====
+// ===== clawd-working-sweeping.svg: 23 rects, 0 circles =====
+// ===== clawd-working-carrying.svg: 24 rects, 0 circles =====
+// ===== clawd-working-building.svg: 77 rects, 0 circles =====
+// ===== clawd-working-juggling.svg: 10 rects, 9 circles =====
+// ===== clawd-dizzy.svg: 26 rects, 0 circles =====
+// ===== clawd-idle-yawn.svg: 12 rects, 0 circles =====
+// ===== clawd-happy.svg: 10 rects, 0 circles =====

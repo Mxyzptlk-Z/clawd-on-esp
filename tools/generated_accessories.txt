@@ -1,0 +1,235 @@
+// HeadphonesExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawHeadphonesExact(int ox, int oy) {
+  canvas->fillRect(ox + 78, oy + 46, 81, 12, 0x1AF0);
+  canvas->fillRect(ox + 71, oy + 47, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 155, oy + 47, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 64, oy + 50, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 162, oy + 49, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 57, oy + 53, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 169, oy + 53, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 50, oy + 58, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 176, oy + 58, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 43, oy + 64, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 184, oy + 63, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 36, oy + 70, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 191, oy + 69, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 29, oy + 77, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 198, oy + 76, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 22, oy + 85, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 206, oy + 84, 12, 12, 0x1AF0);
+  canvas->fillRect(ox + 3, oy + 112, 10, 38, 0x1AF0);
+  canvas->fillRect(ox + 13, oy + 104, 10, 52, 0x2352);
+  canvas->fillRect(ox + 22, oy + 96, 10, 65, 0x2BD5);
+  canvas->fillRect(ox + 227, oy + 112, 10, 38, 0x1AF0);
+  canvas->fillRect(ox + 218, oy + 104, 10, 52, 0x2352);
+  canvas->fillRect(ox + 208, oy + 96, 10, 65, 0x2BD5);
+}
+
+// ComputerExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawComputerExact(int ox, int oy) {
+  canvas->fillRect(ox + 0, oy + 0, 24, 24, 0x463F);
+  canvas->fillRect(ox + 0, oy + 0, 24, 24, 0x463F);
+  canvas->fillRect(ox + 0, oy + 0, 24, 24, 0x463F);
+  canvas->fillRect(ox + 0, oy + 0, 24, 24, 0x463F);
+  canvas->fillRect(ox + -8, oy + -96, 216, 168, 0x18E5);
+  canvas->fillRect(ox + -8, oy + -96, 216, 19, 0x2967);
+  canvas->fillRect(ox + 5, oy + -90, 8, 6, 0xFAEA);
+  canvas->fillRect(ox + 19, oy + -90, 8, 6, 0xFDE5);
+  canvas->fillRect(ox + 34, oy + -90, 8, 6, 0x2647);
+  canvas->fillRect(ox + 8, oy + -56, 80, 11, 0x4D6A);
+  canvas->fillRect(ox + 32, oy + -29, 128, 11, 0x4D6A);
+  canvas->fillRect(ox + 32, oy + -2, 72, 11, 0x463F);
+  canvas->fillRect(ox + 8, oy + 26, 32, 11, 0xFE00);
+  canvas->fillRect(ox + 0, oy + 0, 256, 51, 0x42CC);
+  canvas->fillRect(ox + 8, oy + 6, 16, 11, 0x7C93);
+  canvas->fillRect(ox + 29, oy + 6, 16, 11, 0x7C93);
+  canvas->fillRect(ox + 56, oy + 6, 96, 11, 0x7C93);
+  canvas->fillRect(ox + 163, oy + 6, 16, 11, 0x7C93);
+  canvas->fillRect(ox + 184, oy + 6, 16, 11, 0x7C93);
+  canvas->fillRect(ox + 205, oy + 6, 16, 11, 0x7C93);
+  canvas->fillRect(ox + 226, oy + 6, 21, 11, 0x7C93);
+  canvas->fillRect(ox + 13, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 32, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 51, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 70, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 90, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 109, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 128, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 147, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 166, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 186, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 205, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 224, oy + 21, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 8, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 27, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 46, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 66, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 85, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 104, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 123, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 142, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 162, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 181, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 200, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 219, oy + 35, 14, 11, 0x7C93);
+  canvas->fillRect(ox + 238, oy + 35, 10, 11, 0x7C93);
+  canvas->fillRect(ox + 70, oy + 21, 14, 11, 0xB5F8);
+  canvas->fillRect(ox + 147, oy + 21, 14, 11, 0xB5F8);
+  canvas->fillRect(ox + 46, oy + 35, 14, 11, 0xB5F8);
+  canvas->fillRect(ox + 123, oy + 35, 14, 11, 0xB5F8);
+  canvas->fillRect(ox + 186, oy + 21, 14, 11, 0xB5F8);
+  canvas->fillRect(ox + 56, oy + 6, 96, 11, 0xB5F8);
+}
+
+// BroomExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawBroomExact(int ox, int oy) {
+  canvas->fillRect(ox + 0, oy + 0, 24, 24, 0x9CF3);
+  canvas->fillRect(ox + 0, oy + 0, 16, 16, 0xB5F8);
+  canvas->fillRect(ox + 0, oy + 0, 19, 19, 0x9CF3);
+  canvas->fillRect(ox + 0, oy + 16, 24, 24, 0x463F);
+  canvas->fillRect(ox + 4, oy + 0, 16, 16, 0x463F);
+  canvas->fillRect(ox + 0, oy + 8, 16, 16, 0x463F);
+  canvas->fillRect(ox + 2, oy + 0, 11, 11, 0x463F);
+  canvas->fillRect(ox + 216, oy + 176, 16, 56, 0x7AA9);
+  canvas->fillRect(ox + 192, oy + 232, 64, 24, 0xFE00);
+  canvas->fillRect(ox + 200, oy + 238, 6, 13, 0xCCA0);
+  canvas->fillRect(ox + 211, oy + 237, 5, 14, 0xCCA0);
+  canvas->fillRect(ox + 221, oy + 238, 6, 13, 0xCCA0);
+  canvas->fillRect(ox + 232, oy + 237, 5, 14, 0xCCA0);
+}
+
+// BoxExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawBoxExact(int ox, int oy) {
+  canvas->fillRect(ox + 208, oy + 112, 64, 96, 0x5CFC);
+  canvas->fillRect(ox + 192, oy + 128, 80, 64, 0x5CFC);
+  canvas->fillRect(ox + 208, oy + 112, 64, 32, 0x3BD8);
+  canvas->fillRect(ox + 208, oy + 160, 64, 16, 0x3BD8);
+  canvas->fillRect(ox + 208, oy + 192, 64, 16, 0x2AF4);
+  canvas->fillRect(ox + 240, oy + 144, 16, 16, 0xFEA9);
+  canvas->fillRect(ox + 0, oy + 144, 48, 32, 0xDC4D);
+  canvas->fillRect(ox + 208, oy + 112, 16, 64, 0x3BD8);
+  canvas->fillRect(ox + 224, oy + 80, 16, 24, 0x463F);
+  canvas->fillRect(ox + 228, oy + 72, 8, 8, 0x463F);
+  canvas->fillRect(ox + 256, oy + 64, 16, 24, 0x463F);
+  canvas->fillRect(ox + 260, oy + 56, 8, 8, 0x463F);
+  canvas->fillRect(ox + 16, oy + 72, 112, 32, 0x5CFC);
+  canvas->fillRect(ox + -16, oy + 88, 64, 16, 0x3BD8);
+  canvas->fillRect(ox + 64, oy + 72, 16, 16, 0xFEA9);
+}
+
+// BuildingExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawBuildingExact(int ox, int oy) {
+  canvas->fillRect(ox + 256, oy + 240, 112, 16, 0x0000);
+  canvas->fillRect(ox + 0, oy + 32, 80, 16, 0x536F);
+  canvas->fillRect(ox + 16, oy + 0, 48, 32, 0x7C93);
+  canvas->fillRect(ox + 24, oy + -8, 32, 16, 0xFA8A);
+  canvas->fillRect(ox + 24, oy + -8, 32, 16, 0xFFB3);
+  canvas->fillRect(ox + 0, oy + 16, 24, 24, 0x463F);
+  canvas->fillRect(ox + 4, oy + 0, 16, 16, 0x463F);
+  canvas->fillRect(ox + 112, oy + 0, 96, 16, 0xED29);
+  canvas->fillRect(ox + 112, oy + 16, 96, 16, 0xED29);
+  canvas->fillRect(ox + 224, oy + 16, 32, 16, 0xED29);
+  canvas->fillRect(ox + 32, oy + 32, 48, 16, 0xED29);
+  canvas->fillRect(ox + 112, oy + 32, 32, 16, 0xED29);
+  canvas->fillRect(ox + 176, oy + 32, 32, 16, 0xED29);
+  canvas->fillRect(ox + 224, oy + 32, 64, 16, 0xED29);
+  canvas->fillRect(ox + 32, oy + 48, 48, 16, 0xED29);
+  canvas->fillRect(ox + 112, oy + 48, 16, 16, 0xED29);
+  canvas->fillRect(ox + 224, oy + 48, 64, 16, 0xED29);
+  canvas->fillRect(ox + 16, oy + 64, 64, 16, 0xED29);
+  canvas->fillRect(ox + 112, oy + 64, 16, 16, 0xED29);
+  canvas->fillRect(ox + 224, oy + 64, 80, 16, 0xED29);
+  canvas->fillRect(ox + 16, oy + 80, 64, 16, 0xED29);
+  canvas->fillRect(ox + 112, oy + 80, 16, 16, 0xED29);
+  canvas->fillRect(ox + 192, oy + 80, 16, 16, 0xED29);
+  canvas->fillRect(ox + 224, oy + 80, 80, 16, 0xED29);
+  canvas->fillRect(ox + 16, oy + 96, 64, 16, 0xED29);
+  canvas->fillRect(ox + 128, oy + 96, 16, 16, 0xED29);
+  canvas->fillRect(ox + 176, oy + 96, 16, 16, 0xED29);
+  canvas->fillRect(ox + 224, oy + 96, 80, 16, 0xED29);
+  canvas->fillRect(ox + 16, oy + 112, 16, 16, 0xED29);
+  canvas->fillRect(ox + 0, oy + 144, 320, 16, 0xED29);
+  canvas->fillRect(ox + 96, oy + 16, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 208, oy + 16, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 96, oy + 32, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 144, oy + 32, 32, 16, 0xB3C5);
+  canvas->fillRect(ox + 208, oy + 32, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 96, oy + 48, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 128, oy + 48, 64, 16, 0xB3C5);
+  canvas->fillRect(ox + 208, oy + 48, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 96, oy + 64, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 128, oy + 64, 64, 16, 0xB3C5);
+  canvas->fillRect(ox + 208, oy + 64, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 96, oy + 80, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 144, oy + 80, 32, 16, 0xB3C5);
+  canvas->fillRect(ox + 208, oy + 80, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 96, oy + 96, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 144, oy + 96, 32, 16, 0xB3C5);
+  canvas->fillRect(ox + 208, oy + 96, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 112, oy + 112, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 192, oy + 112, 16, 16, 0xB3C5);
+  canvas->fillRect(ox + 16, oy + 128, 288, 16, 0xB3C5);
+  canvas->fillRect(ox + 80, oy + 16, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 80, oy + 32, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 80, oy + 48, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 192, oy + 48, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 80, oy + 64, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 192, oy + 64, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 80, oy + 80, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 128, oy + 80, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 176, oy + 80, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 80, oy + 96, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 112, oy + 96, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 192, oy + 96, 16, 16, 0xFD8A);
+  canvas->fillRect(ox + 32, oy + 112, 80, 16, 0xFD8A);
+  canvas->fillRect(ox + 128, oy + 112, 64, 16, 0xFD8A);
+  canvas->fillRect(ox + 208, oy + 112, 96, 16, 0xFD8A);
+  canvas->fillRect(ox + 216, oy + 64, 16, 96, 0x7AA9);
+  canvas->fillRect(ox + 200, oy + 48, 48, 32, 0x9CF3);
+}
+
+// JuggleExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawJuggleExact(int ox, int oy) {
+  canvas->fillCircle(ox + 0, oy + 0, 19, 0xFA8A);
+  canvas->fillCircle(ox + -6, oy + -6, 7, 0xFC50);
+  canvas->fillCircle(ox + 5, oy + 6, 10, 0xD165);
+  canvas->fillCircle(ox + 0, oy + 0, 19, 0xFE00);
+  canvas->fillCircle(ox + -6, oy + -6, 7, 0xFF10);
+  canvas->fillCircle(ox + 5, oy + 6, 10, 0xFD00);
+  canvas->fillCircle(ox + 0, oy + 0, 19, 0x4D6A);
+  canvas->fillCircle(ox + -6, oy + -6, 7, 0x8630);
+  canvas->fillCircle(ox + 5, oy + 6, 10, 0x3C67);
+}
+
+// DizzyExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawDizzyExact(int ox, int oy) {
+  canvas->fillRect(ox + -4, oy + -12, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -12, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + 4, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + 4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + -12, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -12, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + 4, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + 4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + -12, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -12, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + 4, oy + -4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + 4, 8, 8, 0xFF0C);
+  canvas->fillRect(ox + -4, oy + -4, 8, 8, 0x8DDC);
+  canvas->fillRect(ox + -4, oy + -4, 8, 8, 0x8DDC);
+  canvas->fillRect(ox + -4, oy + -4, 8, 8, 0x8DDC);
+}
+
+// YawnExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawYawnExact(int ox, int oy) {
+  canvas->fillRect(ox + 96, oy + 160, 48, 32, 0x0000);
+  canvas->fillRect(ox + 56, oy + 160, 16, 16, 0x463F);
+}
+
+// HappyExact —— 精确复刻自 Clawd SVG（附加元素）
+void drawHappyExact(int ox, int oy) {
+}
+

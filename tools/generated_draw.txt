@@ -1,0 +1,329 @@
+// HeadphonesExact —— 精确复刻自 Clawd SVG
+void drawHeadphonesExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (3.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (4.9*s), oy + (2.85*s), (5.05*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (4.46*s), oy + (2.93*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (9.66*s), oy + (2.93*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (4.03*s), oy + (3.1*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (10.11*s), oy + (3.09*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (3.59*s), oy + (3.34*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (10.57*s), oy + (3.33*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (3.15*s), oy + (3.63*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (11.02*s), oy + (3.61*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (2.71*s), oy + (3.98*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (11.48*s), oy + (3.96*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (2.28*s), oy + (4.37*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (11.94*s), oy + (4.34*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (1.84*s), oy + (4.82*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (12.39*s), oy + (4.78*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (1.4*s), oy + (5.3*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (12.85*s), oy + (5.25*s), (0.75*s), (0.75*s), 0x1AF0);
+  canvas->fillRect(ox + (0.2*s), oy + (7.0*s), (0.6*s), (2.4*s), 0x1AF0);
+  canvas->fillRect(ox + (0.8*s), oy + (6.5*s), (0.6*s), (3.25*s), 0x2352);
+  canvas->fillRect(ox + (1.4*s), oy + (6.0*s), (0.6*s), (4.05*s), 0x2BD5);
+  canvas->fillRect(ox + (14.2*s), oy + (7.0*s), (0.6*s), (2.4*s), 0x1AF0);
+  canvas->fillRect(ox + (13.6*s), oy + (6.5*s), (0.6*s), (3.25*s), 0x2352);
+  canvas->fillRect(ox + (13.0*s), oy + (6.0*s), (0.6*s), (4.05*s), 0x2BD5);
+  canvas->fillRect(ox + (-1.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (14.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+}
+
+// ComputerExact —— 精确复刻自 Clawd SVG
+void drawComputerExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (0.0*s), oy + (0.0*s), (1.5*s), (1.5*s), 0x463F);
+  canvas->fillRect(ox + (0.0*s), oy + (0.0*s), (1.5*s), (1.5*s), 0x463F);
+  canvas->fillRect(ox + (0.0*s), oy + (0.0*s), (1.5*s), (1.5*s), 0x463F);
+  canvas->fillRect(ox + (0.0*s), oy + (0.0*s), (1.5*s), (1.5*s), 0x463F);
+  canvas->fillRect(ox + (-0.5*s), oy + (-6.0*s), (13.5*s), (10.5*s), 0x18E5);
+  canvas->fillRect(ox + (-0.5*s), oy + (-6.0*s), (13.5*s), (1.2*s), 0x2967);
+  canvas->fillRect(ox + (0.3*s), oy + (-5.6*s), (0.5*s), (0.4*s), 0xFAEA);
+  canvas->fillRect(ox + (1.2*s), oy + (-5.6*s), (0.5*s), (0.4*s), 0xFDE5);
+  canvas->fillRect(ox + (2.1*s), oy + (-5.6*s), (0.5*s), (0.4*s), 0x2647);
+  canvas->fillRect(ox + (0.5*s), oy + (-3.5*s), (5.0*s), (0.7*s), 0x4D6A);
+  canvas->fillRect(ox + (2.0*s), oy + (-1.8*s), (8.0*s), (0.7*s), 0x4D6A);
+  canvas->fillRect(ox + (2.0*s), oy + (-0.1*s), (4.5*s), (0.7*s), 0x463F);
+  canvas->fillRect(ox + (0.5*s), oy + (1.6*s), (2.0*s), (0.7*s), 0xFE00);
+  canvas->fillRect(ox + (3.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (4.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (10.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (0.0*s), oy + (0.0*s), (16.0*s), (3.2*s), 0x42CC);
+  canvas->fillRect(ox + (0.5*s), oy + (0.4*s), (1.0*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (1.8*s), oy + (0.4*s), (1.0*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (3.5*s), oy + (0.4*s), (6.0*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (10.2*s), oy + (0.4*s), (1.0*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (11.5*s), oy + (0.4*s), (1.0*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (12.8*s), oy + (0.4*s), (1.0*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (14.1*s), oy + (0.4*s), (1.3*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (0.8*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (2.0*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (3.2*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (4.4*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (5.6*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (6.8*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (8.0*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (9.2*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (10.4*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (11.6*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (12.8*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (14.0*s), oy + (1.3*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (0.5*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (1.7*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (2.9*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (4.1*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (5.3*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (6.5*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (7.7*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (8.9*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (10.1*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (11.3*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (12.5*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (13.7*s), oy + (2.2*s), (0.9*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (14.9*s), oy + (2.2*s), (0.6*s), (0.7*s), 0x7C93);
+  canvas->fillRect(ox + (4.4*s), oy + (1.3*s), (0.9*s), (0.7*s), 0xB5F8);
+  canvas->fillRect(ox + (9.2*s), oy + (1.3*s), (0.9*s), (0.7*s), 0xB5F8);
+  canvas->fillRect(ox + (2.9*s), oy + (2.2*s), (0.9*s), (0.7*s), 0xB5F8);
+  canvas->fillRect(ox + (7.7*s), oy + (2.2*s), (0.9*s), (0.7*s), 0xB5F8);
+  canvas->fillRect(ox + (11.6*s), oy + (1.3*s), (0.9*s), (0.7*s), 0xB5F8);
+  canvas->fillRect(ox + (3.5*s), oy + (0.4*s), (6.0*s), (0.7*s), 0xB5F8);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+}
+
+// BroomExact —— 精确复刻自 Clawd SVG
+void drawBroomExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (0.0*s), oy + (0.0*s), (1.5*s), (1.5*s), 0x9CF3);
+  canvas->fillRect(ox + (0.0*s), oy + (0.0*s), (1.0*s), (1.0*s), 0xB5F8);
+  canvas->fillRect(ox + (0.0*s), oy + (0.0*s), (1.2*s), (1.2*s), 0x9CF3);
+  canvas->fillRect(ox + (3.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (0.0*s), oy + (1.0*s), (1.5*s), (1.5*s), 0x463F);
+  canvas->fillRect(ox + (0.25*s), oy + (0.0*s), (1.0*s), (1.0*s), 0x463F);
+  canvas->fillRect(ox + (0.0*s), oy + (0.5*s), (1.0*s), (1.0*s), 0x463F);
+  canvas->fillRect(ox + (0.15*s), oy + (0.0*s), (0.7*s), (0.7*s), 0x463F);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.5*s), oy + (11.0*s), (1.0*s), (3.5*s), 0x7AA9);
+  canvas->fillRect(ox + (12.0*s), oy + (14.5*s), (4.0*s), (1.5*s), 0xFE00);
+  canvas->fillRect(ox + (12.5*s), oy + (14.85*s), (0.35*s), (0.8*s), 0xCCA0);
+  canvas->fillRect(ox + (13.2*s), oy + (14.8*s), (0.3*s), (0.9*s), 0xCCA0);
+  canvas->fillRect(ox + (13.8*s), oy + (14.85*s), (0.35*s), (0.8*s), 0xCCA0);
+  canvas->fillRect(ox + (14.5*s), oy + (14.8*s), (0.3*s), (0.85*s), 0xCCA0);
+  canvas->fillRect(ox + (4.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (10.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+}
+
+// BoxExact —— 精确复刻自 Clawd SVG
+void drawBoxExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (13.0*s), oy + (7.0*s), (4.0*s), (6.0*s), 0x5CFC);
+  canvas->fillRect(ox + (12.0*s), oy + (8.0*s), (5.0*s), (4.0*s), 0x5CFC);
+  canvas->fillRect(ox + (13.0*s), oy + (7.0*s), (4.0*s), (2.0*s), 0x3BD8);
+  canvas->fillRect(ox + (13.0*s), oy + (10.0*s), (4.0*s), (1.0*s), 0x3BD8);
+  canvas->fillRect(ox + (13.0*s), oy + (12.0*s), (4.0*s), (1.0*s), 0x2AF4);
+  canvas->fillRect(ox + (15.0*s), oy + (9.0*s), (1.0*s), (1.0*s), 0xFEA9);
+  canvas->fillRect(ox + (3.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (3.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (7.0*s), (1.0*s), (4.0*s), 0x3BD8);
+  canvas->fillRect(ox + (4.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (10.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (14.0*s), oy + (5.0*s), (1.0*s), (1.5*s), 0x463F);
+  canvas->fillRect(ox + (14.25*s), oy + (4.5*s), (0.5*s), (0.5*s), 0x463F);
+  canvas->fillRect(ox + (16.0*s), oy + (4.0*s), (1.0*s), (1.5*s), 0x463F);
+  canvas->fillRect(ox + (16.25*s), oy + (3.5*s), (0.5*s), (0.5*s), 0x463F);
+  canvas->fillRect(ox + (1.0*s), oy + (4.5*s), (7.0*s), (2.0*s), 0x5CFC);
+  canvas->fillRect(ox + (-1.0*s), oy + (5.5*s), (4.0*s), (1.0*s), 0x3BD8);
+  canvas->fillRect(ox + (4.0*s), oy + (4.5*s), (1.0*s), (1.0*s), 0xFEA9);
+}
+
+// BuildingExact —— 精确复刻自 Clawd SVG
+void drawBuildingExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (16.0*s), oy + (15.0*s), (7.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (0.0*s), oy + (2.0*s), (5.0*s), (1.0*s), 0x536F);
+  canvas->fillRect(ox + (1.0*s), oy + (0.0*s), (3.0*s), (2.0*s), 0x7C93);
+  canvas->fillRect(ox + (1.5*s), oy + (-0.5*s), (2.0*s), (1.0*s), 0xFA8A);
+  canvas->fillRect(ox + (1.5*s), oy + (-0.5*s), (2.0*s), (1.0*s), 0xFFB3);
+  canvas->fillRect(ox + (3.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (0.0*s), oy + (1.0*s), (1.5*s), (1.5*s), 0x463F);
+  canvas->fillRect(ox + (0.25*s), oy + (0.0*s), (1.0*s), (1.0*s), 0x463F);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (4.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (10.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (7.0*s), oy + (0.0*s), (6.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (7.0*s), oy + (1.0*s), (6.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (14.0*s), oy + (1.0*s), (2.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (2.0*s), oy + (2.0*s), (3.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (7.0*s), oy + (2.0*s), (2.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (11.0*s), oy + (2.0*s), (2.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (14.0*s), oy + (2.0*s), (4.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (2.0*s), oy + (3.0*s), (3.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (7.0*s), oy + (3.0*s), (1.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (14.0*s), oy + (3.0*s), (4.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (1.0*s), oy + (4.0*s), (4.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (7.0*s), oy + (4.0*s), (1.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (14.0*s), oy + (4.0*s), (5.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (1.0*s), oy + (5.0*s), (4.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (7.0*s), oy + (5.0*s), (1.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (12.0*s), oy + (5.0*s), (1.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (14.0*s), oy + (5.0*s), (5.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (1.0*s), oy + (6.0*s), (4.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (8.0*s), oy + (6.0*s), (1.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (11.0*s), oy + (6.0*s), (1.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (14.0*s), oy + (6.0*s), (5.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (1.0*s), oy + (7.0*s), (1.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (20.0*s), (1.0*s), 0xED29);
+  canvas->fillRect(ox + (6.0*s), oy + (1.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (13.0*s), oy + (1.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (6.0*s), oy + (2.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (9.0*s), oy + (2.0*s), (2.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (13.0*s), oy + (2.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (6.0*s), oy + (3.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (8.0*s), oy + (3.0*s), (4.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (13.0*s), oy + (3.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (6.0*s), oy + (4.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (8.0*s), oy + (4.0*s), (4.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (13.0*s), oy + (4.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (6.0*s), oy + (5.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (9.0*s), oy + (5.0*s), (2.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (13.0*s), oy + (5.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (6.0*s), oy + (6.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (9.0*s), oy + (6.0*s), (2.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (13.0*s), oy + (6.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (7.0*s), oy + (7.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (12.0*s), oy + (7.0*s), (1.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (1.0*s), oy + (8.0*s), (18.0*s), (1.0*s), 0xB3C5);
+  canvas->fillRect(ox + (5.0*s), oy + (1.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (5.0*s), oy + (2.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (5.0*s), oy + (3.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (12.0*s), oy + (3.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (5.0*s), oy + (4.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (12.0*s), oy + (4.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (5.0*s), oy + (5.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (8.0*s), oy + (5.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (11.0*s), oy + (5.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (5.0*s), oy + (6.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (7.0*s), oy + (6.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (12.0*s), oy + (6.0*s), (1.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (2.0*s), oy + (7.0*s), (5.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (8.0*s), oy + (7.0*s), (4.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (13.0*s), oy + (7.0*s), (6.0*s), (1.0*s), 0xFD8A);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.5*s), oy + (4.0*s), (1.0*s), (6.0*s), 0x7AA9);
+  canvas->fillRect(ox + (12.5*s), oy + (3.0*s), (3.0*s), (2.0*s), 0x9CF3);
+}
+
+// JuggleExact —— 精确复刻自 Clawd SVG
+void drawJuggleExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (3.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (4.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (10.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillCircle(ox + (0.0*s), oy + (0.0*s), (1.2*s), 0xFA8A);
+  canvas->fillCircle(ox + (-0.35*s), oy + (-0.35*s), (0.45*s), 0xFC50);
+  canvas->fillCircle(ox + (0.3*s), oy + (0.4*s), (0.6*s), 0xD165);
+  canvas->fillCircle(ox + (0.0*s), oy + (0.0*s), (1.2*s), 0xFE00);
+  canvas->fillCircle(ox + (-0.35*s), oy + (-0.35*s), (0.45*s), 0xFF10);
+  canvas->fillCircle(ox + (0.3*s), oy + (0.4*s), (0.6*s), 0xFD00);
+  canvas->fillCircle(ox + (0.0*s), oy + (0.0*s), (1.2*s), 0x4D6A);
+  canvas->fillCircle(ox + (-0.35*s), oy + (-0.35*s), (0.45*s), 0x8630);
+  canvas->fillCircle(ox + (0.3*s), oy + (0.4*s), (0.6*s), 0x3C67);
+}
+
+// DizzyExact —— 精确复刻自 Clawd SVG
+void drawDizzyExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (3.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.75*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.75*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.75*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.75*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.75*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.75*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (0.25*s), (0.5*s), (0.5*s), 0xFF0C);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0x8DDC);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0x8DDC);
+  canvas->fillRect(ox + (-0.25*s), oy + (-0.25*s), (0.5*s), (0.5*s), 0x8DDC);
+}
+
+// YawnExact —— 精确复刻自 Clawd SVG
+void drawYawnExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (3.0*s), oy + (12.0*s), (1.0*s), (3.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (12.0*s), (1.0*s), (3.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (12.0*s), (1.0*s), (3.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (12.0*s), (1.0*s), (3.0*s), 0xDC4D);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (6.0*s), oy + (10.0*s), (3.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (4.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (10.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (3.5*s), oy + (10.0*s), (1.0*s), (1.0*s), 0x463F);
+}
+
+// HappyExact —— 精确复刻自 Clawd SVG
+void drawHappyExact(int ox, int oy, int scale) {
+  int s = scale;
+  canvas->fillRect(ox + (3.0*s), oy + (15.0*s), (9.0*s), (1.0*s), 0x0000);
+  canvas->fillRect(ox + (3.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (5.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (9.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (11.0*s), oy + (13.0*s), (1.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (2.0*s), oy + (6.0*s), (11.0*s), (7.0*s), 0xDC4D);
+  canvas->fillRect(ox + (0.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (13.0*s), oy + (9.0*s), (2.0*s), (2.0*s), 0xDC4D);
+  canvas->fillRect(ox + (4.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+  canvas->fillRect(ox + (10.0*s), oy + (8.0*s), (1.0*s), (2.0*s), 0x0000);
+}
+
