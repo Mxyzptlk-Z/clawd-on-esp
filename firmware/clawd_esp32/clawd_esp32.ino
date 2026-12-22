@@ -41,6 +41,12 @@
 #include "pin_config.h"
 #include <Wire.h>
 #include <SPIFFS.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <Preferences.h>
+#include <Update.h>
+#include <ESPmDNS.h>
 #include <esp_heap_caps.h>
 #include "gifdec_arduino.h"
 
@@ -157,6 +163,38 @@ uint8_t selectedMiniMode = 0;
 float eyeOffsetX = 0.0f;
 float eyeOffsetY = 0.0f;
 String serialLine;
+
+// ---------- WLAN / OTA / LAN control ----------
+// The standalone firmware keeps its own WLAN credentials in NVS. When no
+// credentials are available, it exposes a temporary captive portal so the
+// factory desktop is not needed for network setup.
+static const uint16_t CLAWD_CONTROL_PORT = 23335;
+static const char *WIFI_PREF_NAMESPACE = "clawd-wifi";
+static const char *WIFI_PREF_SSID = "ssid";
+static const char *WIFI_PREF_PASSWORD = "password";
+static const char *WIFI_AP_PASSWORD_PREFIX = "clawd";
+static const char *WIFI_OTA_USER = "admin";
+static const char *WIFI_OTA_PASSWORD = "clawd-ota";
+static const unsigned long WIFI_CONNECT_TIMEOUT_MS = 15000UL;
+static const unsigned long WIFI_RETRY_INTERVAL_MS = 30000UL;
+
+WebServer wifiWebServer(80);
+DNSServer wifiDnsServer;
+Preferences wifiPreferences;
+WiFiServer clawdControlServer(CLAWD_CONTROL_PORT);
+WiFiClient clawdControlClient;
+String wifiSavedSsid;
+String wifiSavedPassword;
+String wifiApSsid;
+String wifiApPassword;
+unsigned long wifiConnectStartedMs = 0;
+unsigned long wifiLastRetryMs = 0;
+bool wifiApActive = false;
+bool wifiRoutesReady = false;
+bool wifiPortalConfigured = false;
+bool wifiRestartPending = false;
+unsigned long wifiRestartAtMs = 0;
+String wifiControlLine;
 
 struct CrabRect;
 
@@ -1989,6 +2027,307 @@ void handleSerialInput() {
 }
 
 // ============================================================
+// WLAN 配网、OTA 和局域网控制
+// ============================================================
+
+static String htmlEscape(const String &value) {
+  String result = value;
+  result.replace("&", "&amp;");
+  result.replace("<", "&lt;");
+  result.replace(">", "&gt;");
+  result.replace("\"", "&quot;");
+  result.replace("'", "&#39;");
+  return result;
+}
+
+static String wifiDeviceName() {
+  uint64_t mac = ESP.getEfuseMac();
+  char name[24];
+  snprintf(name, sizeof(name), "clawd-%04lx", (unsigned long)(mac & 0xffffUL));
+  return String(name);
+}
+
+static void drawNetworkSetupScreen() {
+  if (!canvas) return;
+  canvas->fillScreen(C_BLACK);
+  canvas->setTextColor(C_WHITE);
+  canvas->setTextSize(2);
+  canvas->setCursor(24, 48);
+  canvas->print("Clawd WLAN Setup");
+  canvas->setTextSize(1);
+  canvas->setCursor(24, 100);
+  canvas->print("Connect your phone to:");
+  canvas->setCursor(24, 124);
+  canvas->print(wifiApSsid.c_str());
+  canvas->setCursor(24, 148);
+  canvas->print("Password:");
+  canvas->setCursor(24, 172);
+  canvas->print(wifiApPassword.c_str());
+  canvas->setCursor(24, 220);
+  canvas->print("Open http://192.168.4.1");
+  canvas->setCursor(24, 260);
+  canvas->print("Choose your WLAN and save.");
+  flushCanvasFast();
+}
+
+static String wifiPortalHtml() {
+  String page;
+  page.reserve(7000);
+  page += F("<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>Clawd WLAN</title>");
+  page += F("<style>body{font-family:system-ui;background:#111;color:#eee;margin:24px;max-width:640px}input,button{font-size:16px;padding:12px;border-radius:8px;border:1px solid #555;background:#222;color:#fff;width:100%;box-sizing:border-box;margin:6px 0 14px}button{background:#de886d;color:#111;font-weight:700;border:0}.card{background:#1d1d1d;border-radius:14px;padding:18px;margin:14px 0}a{color:#de886d}small{color:#aaa}</style></head><body>");
+  page += F("<h1>Clawd WLAN</h1><div class='card'><p>Connect the board to your home or office WLAN.</p>");
+  page += F("<form method='post' action='/save'><label>WLAN</label><select name='ssid' style='font-size:16px;padding:12px;width:100%;background:#222;color:#fff;border-radius:8px'>");
+  int count = WiFi.scanNetworks();
+  if (count >= 0) {
+    for (int i = 0; i < count; i++) {
+      String ssid = WiFi.SSID(i);
+      if (ssid.length() == 0) continue;
+      page += F("<option value='");
+      page += htmlEscape(ssid);
+      page += F("'>");
+      page += htmlEscape(ssid);
+      page += F(" (signal ");
+      page += String(WiFi.RSSI(i));
+      page += F(" dBm)");
+      page += F("</option>");
+    }
+  }
+  page += F("</select><label>Or enter WLAN name</label><input name='manual_ssid' placeholder='SSID'><label>Password</label><input type='password' name='password' placeholder='WLAN password'><button type='submit'>Save and connect</button></form>");
+  page += F("<p><a href='/'>Refresh network list</a></p></div>");
+  page += F("<div class='card'><h2>Device</h2><p>AP: ");
+  page += htmlEscape(wifiApSsid);
+  page += F("<br>AP password: ");
+  page += htmlEscape(wifiApPassword);
+  page += F("<br>LAN control port: ");
+  page += String(CLAWD_CONTROL_PORT);
+  page += F("</p></div><div class='card'><h2>Firmware</h2><p><a href='/update'>Open OTA update</a></p></div></body></html>");
+  return page;
+}
+
+static String wifiStatusJson() {
+  String json = F("{\"device\":\"");
+  json += htmlEscape(wifiDeviceName());
+  json += F("\",\"connected\":");
+  json += WiFi.isConnected() ? F("true") : F("false");
+  json += F(",\"ssid\":\"");
+  json += htmlEscape(WiFi.isConnected() ? WiFi.SSID() : wifiSavedSsid);
+  json += F("\",\"ip\":\"");
+  json += WiFi.isConnected() ? WiFi.localIP().toString() : String();
+  json += F("\",\"controlPort\":");
+  json += String(CLAWD_CONTROL_PORT);
+  json += F("}");
+  return json;
+}
+
+static void handleWifiRoot() {
+  if (wifiWebServer.hasArg("status")) {
+    wifiWebServer.send(200, "application/json", wifiStatusJson());
+    return;
+  }
+  wifiWebServer.send(200, "text/html; charset=utf-8", wifiPortalHtml());
+}
+
+static void handleWifiSave() {
+  String ssid = wifiWebServer.arg("manual_ssid");
+  if (ssid.length() == 0) ssid = wifiWebServer.arg("ssid");
+  String password = wifiWebServer.arg("password");
+  ssid.trim();
+  if (ssid.length() == 0) {
+    wifiWebServer.send(400, "text/plain; charset=utf-8", "SSID is required");
+    return;
+  }
+  wifiPreferences.begin(WIFI_PREF_NAMESPACE, false);
+  wifiPreferences.putString(WIFI_PREF_SSID, ssid);
+  wifiPreferences.putString(WIFI_PREF_PASSWORD, password);
+  wifiPreferences.end();
+  wifiSavedSsid = ssid;
+  wifiSavedPassword = password;
+  wifiPortalConfigured = true;
+  wifiConnectStartedMs = millis();
+  wifiLastRetryMs = 0;
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.begin(wifiSavedSsid.c_str(), wifiSavedPassword.c_str());
+  wifiWebServer.send(200, "text/html; charset=utf-8", F("<html><meta name='viewport' content='width=device-width'><body style='font-family:system-ui;background:#111;color:#eee;padding:24px'><h1>Connecting...</h1><p>Clawd is connecting to the WLAN. You can close this page. It will keep the credentials after reboot.</p><p>Check the device IP from your router or serial log.</p></body></html>"));
+}
+
+static void handleWifiReset() {
+  wifiPreferences.begin(WIFI_PREF_NAMESPACE, false);
+  wifiPreferences.clear();
+  wifiPreferences.end();
+  wifiSavedSsid = String();
+  wifiSavedPassword = String();
+  wifiPortalConfigured = false;
+  wifiWebServer.send(200, "text/plain; charset=utf-8", "WLAN credentials cleared. Rebooting into setup mode.");
+  wifiRestartPending = true;
+  wifiRestartAtMs = millis() + 500;
+}
+
+static void handleWifiUpdatePage() {
+  if (!wifiWebServer.authenticate(WIFI_OTA_USER, WIFI_OTA_PASSWORD)) {
+    return wifiWebServer.requestAuthentication();
+  }
+  wifiWebServer.send(200, "text/html; charset=utf-8", F("<!doctype html><html><head><meta name='viewport' content='width=device-width'><title>Clawd OTA</title><style>body{font-family:system-ui;background:#111;color:#eee;padding:24px}input,button{font-size:16px;padding:12px;margin:8px 0;width:100%;box-sizing:border-box}button{background:#de886d;border:0;border-radius:8px;font-weight:700}</style></head><body><h1>Clawd OTA Update</h1><p>Upload the application binary produced by <code>tools/build.sh</code>.</p><form method='POST' action='/update' enctype='multipart/form-data'><input type='file' name='firmware' accept='.bin' required><button type='submit'>Install firmware</button></form><p><a href='/'>Back</a></p></body></html>"));
+}
+
+static void handleWifiUpdateUpload() {
+  if (!wifiWebServer.authenticate(WIFI_OTA_USER, WIFI_OTA_PASSWORD)) return;
+  HTTPUpload &upload = wifiWebServer.upload();
+  if (upload.status == UPLOAD_FILE_START) {
+    Serial.printf("[ota] start %s\n", upload.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) Update.printError(Serial);
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (Update.end(true)) {
+      Serial.printf("[ota] complete %u bytes\n", (unsigned)upload.totalSize);
+    } else {
+      Update.printError(Serial);
+    }
+  }
+}
+
+static void handleWifiUpdateFinished() {
+  if (!wifiWebServer.authenticate(WIFI_OTA_USER, WIFI_OTA_PASSWORD)) {
+    return wifiWebServer.requestAuthentication();
+  }
+  if (Update.hasError()) {
+    wifiWebServer.send(500, "text/plain; charset=utf-8", "OTA update failed");
+    return;
+  }
+  wifiWebServer.send(200, "text/html; charset=utf-8", F("<html><meta name='viewport' content='width=device-width'><body style='font-family:system-ui;background:#111;color:#eee;padding:24px'><h1>Update installed</h1><p>Clawd will reboot now.</p></body></html>"));
+  wifiRestartPending = true;
+  wifiRestartAtMs = millis() + 1000;
+}
+
+static void startWifiPortal() {
+  if (wifiApActive) return;
+  WiFi.mode(WIFI_AP_STA);
+  const String deviceName = wifiDeviceName();
+  wifiApSsid = "Clawd-Setup-" + deviceName.substring(deviceName.length() - 4);
+  wifiApPassword = String(WIFI_AP_PASSWORD_PREFIX) + deviceName.substring(deviceName.length() - 4);
+  if (!WiFi.softAP(wifiApSsid.c_str(), wifiApPassword.c_str())) {
+    Serial.println("[wifi] soft AP start failed");
+    return;
+  }
+  wifiDnsServer.start(53, "*", WiFi.softAPIP());
+  wifiApActive = true;
+  wifiPortalConfigured = true;
+  Serial.printf("[wifi] setup AP %s password %s at http://%s\n", wifiApSsid.c_str(), wifiApPassword.c_str(), WiFi.softAPIP().toString().c_str());
+  drawNetworkSetupScreen();
+}
+
+static void beginWifiRoutes() {
+  if (wifiRoutesReady) return;
+  wifiWebServer.on("/", HTTP_GET, handleWifiRoot);
+  wifiWebServer.on("/save", HTTP_POST, handleWifiSave);
+  wifiWebServer.on("/reset", HTTP_POST, handleWifiReset);
+  wifiWebServer.on("/update", HTTP_GET, handleWifiUpdatePage);
+  wifiWebServer.on("/update", HTTP_POST, handleWifiUpdateFinished, handleWifiUpdateUpload);
+  wifiWebServer.on("/status", HTTP_GET, []() { wifiWebServer.send(200, "application/json", wifiStatusJson()); });
+  wifiWebServer.onNotFound([]() {
+    if (wifiApActive) wifiWebServer.sendHeader("Location", "http://192.168.4.1/");
+    else wifiWebServer.sendHeader("Location", "/");
+    wifiWebServer.send(302, "text/plain", "redirect");
+  });
+  wifiWebServer.begin();
+  wifiRoutesReady = true;
+}
+
+static void connectSavedWifi() {
+  if (wifiSavedSsid.length() == 0) {
+    startWifiPortal();
+    return;
+  }
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(wifiSavedSsid.c_str(), wifiSavedPassword.c_str());
+  wifiConnectStartedMs = millis();
+  Serial.printf("[wifi] connecting to %s\n", wifiSavedSsid.c_str());
+}
+
+static void onWifiConnected() {
+  Serial.printf("[wifi] connected, IP %s, control tcp://%s:%u\n", WiFi.localIP().toString().c_str(), WiFi.localIP().toString().c_str(), CLAWD_CONTROL_PORT);
+  const String deviceName = wifiDeviceName();
+  if (MDNS.begin(deviceName.c_str())) {
+    MDNS.addService("clawd", "tcp", CLAWD_CONTROL_PORT);
+    MDNS.addService("http", "tcp", 80);
+    Serial.printf("[wifi] mDNS http://%s.local/\n", deviceName.c_str());
+  }
+  if (wifiApActive) {
+    wifiDnsServer.stop();
+    WiFi.softAPdisconnect(true);
+    wifiApActive = false;
+  }
+  canvas->fillScreen(C_BLACK);
+  flushCanvasFast();
+}
+
+static void handleNetworkControl() {
+  if (!WiFi.isConnected()) return;
+  if (!clawdControlClient || !clawdControlClient.connected()) {
+    WiFiClient incoming = clawdControlServer.available();
+    if (incoming) {
+      if (clawdControlClient) clawdControlClient.stop();
+      clawdControlClient = incoming;
+      clawdControlClient.setTimeout(50);
+      wifiControlLine = String();
+      Serial.printf("[net] control client %s\n", clawdControlClient.remoteIP().toString().c_str());
+    }
+  }
+  while (clawdControlClient && clawdControlClient.connected() && clawdControlClient.available()) {
+    const char c = (char)clawdControlClient.read();
+    if (c == '\n' || c == '\r') {
+      if (wifiControlLine.length() > 0) {
+        handleProtocolLine(wifiControlLine);
+        wifiControlLine = String();
+      }
+    } else if (wifiControlLine.length() < 220 && c >= 0x20 && c <= 0x7e) {
+      wifiControlLine += c;
+    }
+  }
+}
+
+static void serviceWifi() {
+  beginWifiRoutes();
+  if (wifiApActive) wifiDnsServer.processNextRequest();
+  wifiWebServer.handleClient();
+  if (wifiRestartPending && millis() >= wifiRestartAtMs) ESP.restart();
+
+  static bool reportedConnected = false;
+  if (WiFi.isConnected()) {
+    if (!reportedConnected) {
+      reportedConnected = true;
+      onWifiConnected();
+      clawdControlServer.begin();
+      clawdControlServer.setNoDelay(true);
+    }
+    handleNetworkControl();
+    return;
+  }
+  reportedConnected = false;
+  if (wifiSavedSsid.length() == 0) {
+    startWifiPortal();
+    return;
+  }
+  if (wifiConnectStartedMs != 0 && millis() - wifiConnectStartedMs > WIFI_CONNECT_TIMEOUT_MS) {
+    if (!wifiApActive) startWifiPortal();
+    if (millis() - wifiLastRetryMs > WIFI_RETRY_INTERVAL_MS) {
+      wifiLastRetryMs = millis();
+      WiFi.disconnect();
+      WiFi.begin(wifiSavedSsid.c_str(), wifiSavedPassword.c_str());
+      wifiConnectStartedMs = millis();
+      Serial.println("[wifi] retrying saved WLAN");
+    }
+  }
+}
+
+static void loadWifiPreferences() {
+  wifiPreferences.begin(WIFI_PREF_NAMESPACE, true);
+  wifiSavedSsid = wifiPreferences.getString(WIFI_PREF_SSID, "");
+  wifiSavedPassword = wifiPreferences.getString(WIFI_PREF_PASSWORD, "");
+  wifiPreferences.end();
+}
+
+// ============================================================
 // 主流程
 // ============================================================
 void setup() {
@@ -2021,6 +2360,9 @@ void setup() {
   canvas->fillScreen(C_BLACK);
   flushCanvasFast();
 
+  loadWifiPreferences();
+  connectSavedWifi();
+
   Serial.println("Ready. Original Clawd GIF playback + fallback states.");
   Serial.println("  state: 0=idle 1=thinking 2=working 3=juggling 4=error");
   Serial.println("         5=attention 6=notification 7=sleeping 8=roam");
@@ -2032,6 +2374,7 @@ void setup() {
 
 void loop() {
   handleSerialInput();
+  serviceWifi();
 
   // While host-rendered frames are arriving, the framebuffer is authoritative.
   // If the USB process disappears, resume the local GIF/fallback renderer after

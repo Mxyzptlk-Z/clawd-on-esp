@@ -55,18 +55,55 @@ Flash an existing build without compiling again
 SKIP_BUILD=1 ./tools/flash.sh /dev/cu.usbmodem1101
 ```
 
+## WLAN setup, wireless control, and OTA
+
+The standalone firmware now has its own WLAN setup flow and does not need the original Waveshare desktop to connect to a network.
+
+1. Flash this firmware once over USB.
+2. If no WLAN has been saved, connect a phone to the device hotspot named `Clawd-Setup-XXXX`.
+3. Use the password shown on the device screen and open `http://192.168.4.1`.
+4. Select the WLAN, enter its password, and save. The credentials are stored in the ESP32 NVS and survive reboot.
+5. After it joins the WLAN, the device exposes a control socket on TCP port `23335` and a setup/status page on HTTP port `80`.
+
+The device advertises an mDNS name such as `clawd-01e8.local`. The bridge can send Clawd state and visual commands over WLAN, so the normal bridge process no longer needs the USB cable:
+
+```bash
+python3 -m pip install websocket-client
+# Add pyserial too when using the USB fallback
+python3 -m pip install pyserial
+python3 bridge/bridge.py \
+  --pair P59B-A80W \
+  --device-host clawd-01e8.local
+```
+
+The USB path remains available as a fallback:
+
+```bash
+python3 bridge/bridge.py --pair P59B-A80W --serial /dev/cu.usbmodem1101
+```
+
+The HTTP page also provides an OTA update form. From the repository, update the application without erasing WLAN settings or the GIF partition:
+
+```bash
+./tools/build.sh
+./tools/ota.sh clawd-01e8.local
+```
+
+The OTA page uses the default credentials `admin` / `clawd-ota`. Change these constants in the firmware before distributing a public build.
+
 ## Current firmware scope
 
-The current flashable firmware is the standalone Clawd display and transport prototype. It includes the ESP32 firmware, GIF fallback animations, host-rendered frame protocol, and optional WebSocket-to-serial bridge.
+The current flashable firmware is the standalone Clawd display and transport prototype. It includes the ESP32 firmware, GIF fallback animations, host-rendered frame protocol, WLAN setup, OTA application updates, and USB or WLAN state bridges.
 
-The original Waveshare Factory and Brookesia source is included as an integration baseline. It retains the source for `Settings → WLAN` and the original launcher, but the Clawd launcher entry has not yet been integrated into that original desktop. Flashing `tools/flash.sh` therefore installs the standalone Clawd firmware and does not preserve the original desktop applications.
+The original Waveshare Factory and Brookesia source is included as an integration baseline. It retains the source for `Settings → WLAN` and the original launcher, but the Clawd launcher entry has not yet been integrated into that original desktop. Flashing `tools/flash.sh` therefore installs the standalone Clawd firmware and does not preserve the original desktop applications. WLAN setup in the standalone firmware is implemented independently of the original desktop.
 
 ## Repository contents
 
 - `firmware/clawd_esp32` contains the standalone Arduino firmware, GIF decoder, board configuration, custom partition table, and GIF fallback assets.
-- `bridge` contains the optional WebSocket-to-serial status bridge.
+- `bridge` contains the WebSocket-to-USB or WebSocket-to-WLAN status bridge.
 - `tools/build.sh` installs pinned dependencies, compiles the firmware, and creates the SPIFFS image.
 - `tools/flash.sh` detects the serial port and flashes bootloader, partition table, application, and SPIFFS.
+- `tools/ota.sh` uploads a newly built application over WLAN without erasing saved WLAN credentials or GIF assets.
 - `tools` also contains the SVG-to-Arduino helper and generated drawing snippets used during development.
 - `waveshare/factory` contains the original Factory launcher source, including the Settings and WLAN path.
 - `waveshare/brookesia` contains the Brookesia runtime baseline referenced by the Factory project.
@@ -74,7 +111,9 @@ The original Waveshare Factory and Brookesia source is included as an integratio
 ## Optional bridge dependencies
 
 ```bash
-python3 -m pip install pyserial websocket-client
+python3 -m pip install websocket-client
+# Add pyserial too when using the USB fallback
+python3 -m pip install pyserial
 python3 bridge/bridge.py --help
 ```
 

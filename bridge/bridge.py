@@ -42,12 +42,12 @@ import base64
 import secrets
 import argparse
 import threading
+import socket
 
 try:
     import serial
 except ImportError:
-    print("[bridge] 缺少 pyserial，请先安装： pip install pyserial", file=sys.stderr)
-    sys.exit(1)
+    serial = None
 
 try:
     import websocket  # websocket-client
@@ -93,7 +93,7 @@ WORK_TIER_ACTIVE_STATES = {"working", "executing", "thinking", "juggling"}
 
 
 # ============================================================
-# 串口发送器
+# 设备发送器
 # ============================================================
 class SerialSender:
     def __init__(self, port, baud=115200):
@@ -103,6 +103,9 @@ class SerialSender:
         self.lock = threading.Lock()
 
     def _ensure_open(self):
+        if serial is None:
+            print("[bridge] USB 模式需要 pyserial，请先安装： pip install pyserial", file=sys.stderr)
+            return False
         if self.ser is not None and self.ser.is_open:
             return True
         try:
@@ -124,6 +127,48 @@ class SerialSender:
                 self.ser.flush()
             except Exception:
                 self.ser = None
+
+
+class TcpSender:
+    """Send the same newline-delimited Clawd protocol over the board WLAN."""
+
+    def __init__(self, host, port=23335):
+        self.host = host
+        self.port = port
+        self.sock = None
+        self.lock = threading.Lock()
+        self.last_error_at = 0.0
+
+    def _ensure_open(self):
+        if self.sock is not None:
+            return True
+        try:
+            self.sock = socket.create_connection((self.host, self.port), timeout=3)
+            self.sock.settimeout(3)
+            print(f"[bridge] TCP {self.host}:{self.port} 已连接", file=sys.stderr)
+            return True
+        except Exception as e:
+            now = time.time()
+            if now - self.last_error_at > 5:
+                print(f"[bridge] TCP {self.host}:{self.port} 连接失败: {e}", file=sys.stderr)
+                self.last_error_at = now
+            self.sock = None
+            return False
+
+    def send(self, code):
+        with self.lock:
+            if not self._ensure_open():
+                return
+            try:
+                payload = (code if code.endswith("\n") else code + "\n").encode("ascii", errors="ignore")
+                self.sock.sendall(payload)
+            except Exception as e:
+                print(f"[bridge] TCP 发送失败，等待重连: {e}", file=sys.stderr)
+                try:
+                    self.sock.close()
+                except Exception:
+                    pass
+                self.sock = None
 
 
 # ============================================================
@@ -345,7 +390,9 @@ def main():
     parser.add_argument("--port", type=int, default=23334, help="Clawd WebSocket 端口（默认 23334）")
     parser.add_argument("--pair", default=None, help="Clawd 配对码（如 P59B-A80W），自动换取 token（推荐）")
     parser.add_argument("--token", default=None, help="Clawd 配对 token（32 位 hex，与 --pair 二选一）")
-    parser.add_argument("--serial", default="COM3", help="ESP32 串口（默认 COM3）")
+    parser.add_argument("--serial", default=None, help="ESP32 串口。与 --device-host 二选一")
+    parser.add_argument("--device-host", default=None, help="ESP32 的 WLAN 地址或 mDNS 名称，例如 clawd-01e8.local")
+    parser.add_argument("--device-port", type=int, default=23335, help="ESP32 WLAN 控制端口（默认 23335）")
     parser.add_argument("--baud", type=int, default=115200, help="串口波特率")
     parser.add_argument("--ssl", action="store_true", help="使用 wss（默认 ws）")
     args = parser.parse_args()
@@ -371,8 +418,16 @@ def main():
     if cid is None:
         cid = generate_cid()
 
-    serial_sender = SerialSender(args.serial, args.baud)
-    connect_clawd(args.host, args.port, token, cid, serial_sender, use_ssl=args.ssl)
+    if args.device_host:
+        device_sender = TcpSender(args.device_host, args.device_port)
+        print(f"  设备:   tcp://{args.device_host}:{args.device_port}", file=sys.stderr)
+    else:
+        if not args.serial:
+            print("[bridge] 错误：请提供 --device-host（无线）或 --serial（USB）", file=sys.stderr)
+            sys.exit(1)
+        device_sender = SerialSender(args.serial, args.baud)
+        print(f"  设备:   串口 {args.serial}", file=sys.stderr)
+    connect_clawd(args.host, args.port, token, cid, device_sender, use_ssl=args.ssl)
 
 
 if __name__ == "__main__":
