@@ -48,6 +48,10 @@
 #include <Update.h>
 #include <ESPmDNS.h>
 #include <esp_heap_caps.h>
+#include <esp_rom_crc.h>
+#include <miniz.h>
+#include "mirror_usb.h"
+static MirrorUsb mirrorUsb;
 #include "gifdec_arduino.h"
 
 // ---------- 显示对象 ----------
@@ -198,342 +202,235 @@ String wifiControlLine;
 
 struct CrabRect;
 
-// Host-rendered frame mirror protocol. The desktop sends the already composited
-// transparent pet window as a cropped RGB565 run-length stream.
-static const uint8_t FRAME_MAGIC0 = 0xCA;
-static const uint8_t FRAME_MAGIC1 = 0xFE;
+// Wire types 1/2 remain compatible with the original sender. Type 3 is a
+// sparse delta with a little-endian byte count followed by raw DEFLATE.
+static const uint8_t FRAME_MAGIC0 = 0xCA, FRAME_MAGIC1 = 0xFE;
 static const uint8_t FRAME_HEADER_BYTES = 24;
-static const uint32_t FRAME_MAX_PAYLOAD = 1024UL * 1024UL;
+static const uint32_t FRAME_MAX_PAYLOAD = LCD_WIDTH * LCD_HEIGHT * 4U;
+static const uint32_t FRAME_MAX_DEFLATE = FRAME_MAX_PAYLOAD;
+static const unsigned long FRAME_PARSER_TIMEOUT_MS = 1000;
+enum FrameInputSource : uint8_t { FRAME_INPUT_NONE, FRAME_INPUT_USB, FRAME_INPUT_WLAN };
+enum FrameType : uint8_t { FRAME_FULL = 1, FRAME_DELTA, FRAME_DEFLATE };
+static FrameInputSource framePacketSource = FRAME_INPUT_NONE;
+static FrameInputSource frameBaseSource = FRAME_INPUT_NONE;
 static uint8_t frameHeader[FRAME_HEADER_BYTES];
 static uint8_t frameHeaderPos = 0;
-static uint8_t framePacketState = 0;
 static uint8_t framePacketType = 0;
-static bool frameMirrorHasBase = false;
-static uint8_t frameDeltaRecord[4] = {0, 0, 0, 0};
-static uint8_t frameDeltaRecordPos = 0;
-static uint8_t frameDeltaRecordNeed = 0;
-static uint16_t frameDeltaSkipCount = 0;
-static uint16_t frameDeltaColor = C_BLACK;
-static uint32_t framePayloadLength = 0;
-static uint32_t framePayloadRead = 0;
-static uint32_t framePacketSeq = 0;
-static uint32_t framePacketCrc = 0;
-static uint32_t frameRunningCrc = 0xffffffffUL;
+static uint8_t *framePayload = nullptr;
+static uint8_t *frameInflated = nullptr;
+static uint32_t framePayloadLength = 0, framePayloadRead = 0;
+static uint32_t framePacketSeq = 0, framePacketStartUs = 0;
 static uint32_t frameReceivedCount = 0;
 static uint16_t frameRectX = 0, frameRectY = 0, frameRectW = 0, frameRectH = 0;
-static uint32_t frameRunRemaining = 0;
-static uint16_t frameRunColor = C_BLACK;
-static uint32_t framePixelsWritten = 0;
-static uint16_t frameWriteRow = 0;
-static uint16_t frameWriteCol = 0;
-static bool frameMirrorActive = false;
-static unsigned long frameParserLastByteMs = 0;
-static const unsigned long FRAME_PARSER_TIMEOUT_MS = 2500UL;
 static uint16_t *frameRectFlushBuffer = nullptr;
-static uint16_t frameDirtyMinX[LCD_HEIGHT];
-static uint16_t frameDirtyMaxX[LCD_HEIGHT];
-static uint32_t framePacketStartUs = 0;
+static uint16_t frameDirtyMinX[LCD_HEIGHT], frameDirtyMaxX[LCD_HEIGHT];
 static uint16_t frameDirtyGroupCount = 0;
+static unsigned long frameParserLastByteMs = 0, lastMirrorFrameMs = 0;
+static bool frameMirrorActive = false;
 static void flushCanvasFast();
 static void flushCanvasRect(uint16_t x, uint16_t y, uint16_t width, uint16_t height);
-static void markFrameDirtySpan(uint32_t startIndex, uint16_t count);
 static void flushFrameDirtySpans();
-static unsigned long lastMirrorFrameMs = 0;
+static void handleProtocolLine(String line);
 
 static uint16_t readU16LE(const uint8_t *p) {
   return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
 }
 
 static uint32_t readU32LE(const uint8_t *p) {
-  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-static inline uint32_t frameCrc32UpdateByte(uint32_t crc, uint8_t byte) {
-  static const uint32_t table[16] = {
-    0x00000000UL, 0x1db71064UL, 0x3b6e20c8UL, 0x26d930acUL,
-    0x76dc4190UL, 0x6b6b51f4UL, 0x4db26158UL, 0x5005713cUL,
-    0xedb88320UL, 0xf00f9344UL, 0xd6d6a3e8UL, 0xcb61b38cUL,
-    0x9b64c2b0UL, 0x86d3d2d4UL, 0xa00ae278UL, 0xbdbdf21cUL,
-  };
-  crc ^= byte;
-  crc = (crc >> 4) ^ table[crc & 0x0fU];
-  crc = (crc >> 4) ^ table[crc & 0x0fU];
-  return crc;
-}
-
-static uint32_t frameCrc32(const uint8_t *data, size_t length) {
-  uint32_t crc = 0xffffffffUL;
-  for (size_t i = 0; i < length; i++) crc = frameCrc32UpdateByte(crc, data[i]);
-  return crc ^ 0xffffffffUL;
+  return (uint32_t)readU16LE(p) | ((uint32_t)readU16LE(p + 2) << 16);
 }
 
 static void resetFrameParser() {
-  framePacketState = 0;
+  framePacketSource = FRAME_INPUT_NONE;
   frameHeaderPos = 0;
-  framePayloadLength = 0;
-  framePayloadRead = 0;
-  frameRunningCrc = 0xffffffffUL;
-  framePacketStartUs = micros();
-  frameDirtyGroupCount = 0;
-  frameRunRemaining = 0;
-  frameDeltaRecordPos = 0;
-  frameDeltaRecordNeed = 0;
-  frameDeltaSkipCount = 0;
-  frameDeltaColor = C_BLACK;
-  framePixelsWritten = 0;
-  frameParserLastByteMs = 0;
+  framePayloadRead = framePayloadLength = 0;
 }
 
 static void acknowledgeFrame(const char *status) {
-  Serial.printf("@FRAME_ACK|%lu|%s\n", (unsigned long)framePacketSeq, status);
+  // Announce compression on a full frame only. Legacy readers ignore this
+  // separate line and continue receiving normal ACKs on the original link.
+  char line[96];
+  const bool advertise = framePacketType == FRAME_FULL && frameInflated && !strcmp(status, "ok");
+  snprintf(line, sizeof(line), "%s@FRAME_ACK|%lu|%s\n", advertise ? "@FRAME_CAPS|deflate\n" : "",
+           (unsigned long)framePacketSeq, status);
+  if (framePacketSource == FRAME_INPUT_WLAN) {
+    if (clawdControlClient && clawdControlClient.connected()) clawdControlClient.print(line);
+  } else {
+    mirrorUsb.print(line);
+  }
 }
 
 static void rejectFrame(const char *status) {
-  frameMirrorActive = false;
+  frameBaseSource = FRAME_INPUT_NONE;
   acknowledgeFrame(status);
   resetFrameParser();
 }
 
-static bool beginFramePacket() {
-  if (frameHeader[0] != FRAME_MAGIC0 || frameHeader[1] != FRAME_MAGIC1 || frameHeader[2] != 1
-      || (frameHeader[3] != 1 && frameHeader[3] != 2)) {
-    framePacketSeq = readU32LE(frameHeader + 4);
-    rejectFrame("bad-header");
-    return false;
+// Reuse a row for long runs. Its zero initialization also represents black,
+// so the first white run cannot be mistaken for a populated cache.
+static void fillFrameSpan(uint16_t *dest, uint16_t count, uint16_t color) {
+  static uint16_t line[LCD_WIDTH];
+  static uint16_t cachedColor = 0;
+  static uint16_t filled = 0;
+  if (count < 16) {
+    for (uint16_t i = 0; i < count; i++) dest[i] = color;
+    return;
   }
-  framePacketSeq = readU32LE(frameHeader + 4);
-  framePacketType = frameHeader[3];
-  if (framePacketType == 2 && !frameMirrorHasBase) {
-    rejectFrame("no-base");
-    return false;
+  if (cachedColor != color) {
+    cachedColor = color;
+    filled = 0;
   }
-  frameRectX = readU16LE(frameHeader + 8);
-  frameRectY = readU16LE(frameHeader + 10);
-  frameRectW = readU16LE(frameHeader + 12);
-  frameRectH = readU16LE(frameHeader + 14);
-  framePayloadLength = readU32LE(frameHeader + 16);
-  framePacketCrc = readU32LE(frameHeader + 20);
-  if (framePayloadLength > FRAME_MAX_PAYLOAD
-      || (framePacketType == 1 && (framePayloadLength & 3U) != 0)
-      || (framePacketType == 2 && framePayloadLength == 0)
-      || frameRectX >= LCD_WIDTH || frameRectY >= LCD_HEIGHT
-      || frameRectW > LCD_WIDTH - frameRectX || frameRectH > LCD_HEIGHT - frameRectY) {
-    rejectFrame("bad-header");
-    return false;
-  }
-  framePayloadRead = 0;
-  frameRunningCrc = 0xffffffffUL;
-  if ((frameReceivedCount % 30U) == 0U) {
-    Serial.printf("[frame] begin seq=%lu len=%lu rect=%ux%u\n", (unsigned long)framePacketSeq,
-      (unsigned long)framePayloadLength, (unsigned)frameRectW, (unsigned)frameRectH);
-  }
-  frameRunRemaining = 0;
-  framePixelsWritten = 0;
-  frameWriteRow = 0;
-  frameWriteCol = 0;
-  if (framePacketType == 2) {
+  while (filled < count) line[filled++] = color;
+  memcpy(dest, line, count * sizeof(uint16_t));
+}
+
+static bool applyFrameRuns(const uint8_t *data, size_t length) {
+  uint16_t *fb = canvas ? canvas->getFramebuffer() : nullptr;
+  const bool delta = framePacketType != FRAME_FULL;
+  const uint32_t pixels = (uint32_t)frameRectW * frameRectH;
+  if (!fb || !length || (length & 1U) || length > pixels * 4U) return false;
+  if (delta) {
     for (uint16_t row = 0; row < frameRectH; row++) {
       frameDirtyMinX[row] = frameRectW;
       frameDirtyMaxX[row] = 0;
     }
-  }
-  uint16_t *fb = canvas ? canvas->getFramebuffer() : nullptr;
-  if (!fb) {
-    rejectFrame("no-framebuffer");
-    return false;
-  }
-  if (framePacketType == 1) {
+  } else if (frameRectW != LCD_WIDTH || frameRectH != LCD_HEIGHT) {
     memset(fb, 0, (size_t)LCD_WIDTH * LCD_HEIGHT * sizeof(uint16_t));
   }
-  frameMirrorActive = true;
-  return true;
-}
-
-static bool advanceFrameCursor(uint16_t count) {
-  const uint32_t total = (uint32_t)frameRectW * frameRectH;
-  if ((uint32_t)framePixelsWritten + count > total) return false;
-  uint32_t remaining = count;
-  while (remaining > 0) {
-    const uint16_t room = frameRectW - frameWriteCol;
-    const uint16_t take = (uint16_t)min<uint32_t>(remaining, room);
-    frameWriteCol += take;
-    framePixelsWritten += take;
-    remaining -= take;
-    if (frameWriteCol >= frameRectW) {
-      frameWriteCol = 0;
-      frameWriteRow++;
+  uint32_t cursor = 0;
+  for (size_t pos = 0; pos < length;) {
+    const uint16_t marker = readU16LE(data + pos);
+    pos += 2;
+    const bool skip = delta && (marker & 0x8000U);
+    uint16_t count = skip ? marker & 0x7fffU : marker;
+    if (!count || cursor + count > pixels) return false;
+    if (skip) {
+      cursor += count;
+      continue;
+    }
+    if (pos + 2 > length) return false;
+    const uint16_t color = readU16LE(data + pos);
+    pos += 2;
+    while (count) {
+      const uint16_t row = cursor / frameRectW;
+      const uint16_t col = cursor % frameRectW;
+      const uint16_t take = min<uint16_t>(count, frameRectW - col);
+      fillFrameSpan(fb + (frameRectY + row) * LCD_WIDTH + frameRectX + col, take, color);
+      if (delta) {
+        frameDirtyMinX[row] = min(frameDirtyMinX[row], col);
+        frameDirtyMaxX[row] = max<uint16_t>(frameDirtyMaxX[row], col + take - 1);
+      }
+      count -= take;
+      cursor += take;
     }
   }
-  return true;
-}
-
-static bool writeFrameRun(uint16_t color, uint16_t count) {
-  uint16_t *fb = canvas ? canvas->getFramebuffer() : nullptr;
-  if (!fb || frameRectW == 0) return false;
-  const uint32_t total = (uint32_t)frameRectW * frameRectH;
-  if ((uint32_t)framePixelsWritten + count > total) return false;
-  uint32_t remaining = count;
-  while (remaining > 0) {
-    const uint16_t room = frameRectW - frameWriteCol;
-    const uint16_t take = (uint16_t)min<uint32_t>(remaining, room);
-    uint16_t *dest = fb + (uint32_t)(frameRectY + frameWriteRow) * LCD_WIDTH
-      + frameRectX + frameWriteCol;
-    for (uint16_t i = 0; i < take; i++) dest[i] = color;
-    frameWriteCol += take;
-    framePixelsWritten += take;
-    remaining -= take;
-    if (frameWriteCol >= frameRectW) {
-      frameWriteCol = 0;
-      frameWriteRow++;
-    }
-  }
-  return true;
+  return cursor == pixels;
 }
 
 static void finishFramePacket() {
-  uint16_t *fb = canvas ? canvas->getFramebuffer() : nullptr;
-  const uint32_t expectedPixels = (uint32_t)frameRectW * frameRectH;
-  const uint32_t actualCrc = frameRunningCrc ^ 0xffffffffUL;
-  if (fb && framePixelsWritten == expectedPixels && actualCrc == framePacketCrc) {
-    const uint32_t flushStartUs = micros();
-    if (framePacketType == 2) {
-      flushFrameDirtySpans();
-    } else {
-      flushCanvasFast();
+  const uint32_t receivedUs = micros();
+  if (framePacketType != FRAME_FULL && frameBaseSource != framePacketSource) {
+    return rejectFrame("no-base");
+  }
+  if (!framePayload || esp_rom_crc32_le(0, framePayload, framePayloadLength) != readU32LE(frameHeader + 20)) {
+    return rejectFrame("reject");
+  }
+  const uint8_t *runs = framePayload;
+  size_t length = framePayloadLength;
+  if (framePacketType == FRAME_DEFLATE) {
+    if (!frameInflated || length <= 4) return rejectFrame("bad-deflate");
+    const uint32_t expected = readU32LE(framePayload);
+    if (!expected || expected > FRAME_MAX_DEFLATE || expected > 4U * frameRectW * frameRectH) {
+      return rejectFrame("bad-deflate");
     }
-    const uint32_t flushUs = micros() - flushStartUs;
-    const uint32_t totalUs = micros() - framePacketStartUs;
-    lastMirrorFrameMs = millis();
-    frameReceivedCount++;
-    frameMirrorHasBase = true;
-    acknowledgeFrame("ok");
-    if ((frameReceivedCount % 30U) == 0U) {
-      Serial.printf("[frame] seq=%lu count=%lu rect=%ux%u parse=%lums flush=%lums total=%lums groups=%u\n",
-        (unsigned long)framePacketSeq, (unsigned long)frameReceivedCount,
-        (unsigned)frameRectW, (unsigned)frameRectH,
-        (unsigned long)((totalUs - flushUs) / 1000UL),
-        (unsigned long)(flushUs / 1000UL),
-        (unsigned long)(totalUs / 1000UL),
-        (unsigned)frameDirtyGroupCount);
+    // The ROM inflater state exceeds the Arduino loop task's 8 KiB stack.
+    static tinfl_decompressor inflater;
+    tinfl_init(&inflater);
+    size_t input = length - 4, output = expected;
+    const tinfl_status result = tinfl_decompress(&inflater, framePayload + 4, &input,
+      frameInflated, frameInflated, &output, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+    if (result != TINFL_STATUS_DONE || input != length - 4 || output != expected) {
+      return rejectFrame("bad-deflate");
     }
-  } else {
-    Serial.printf("[frame] rejected seq=%lu pixels=%lu/%lu crc=%08lx/%08lx\n",
-      (unsigned long)framePacketSeq, (unsigned long)framePixelsWritten,
-      (unsigned long)expectedPixels, (unsigned long)actualCrc,
-      (unsigned long)framePacketCrc);
-    acknowledgeFrame("reject");
-    frameMirrorActive = false;
+    runs = frameInflated;
+    length = output;
+  }
+  if (!applyFrameRuns(runs, length)) return rejectFrame("reject");
+  const uint32_t flushStartUs = micros();
+  frameDirtyGroupCount = 0;
+  if (framePacketType == FRAME_FULL) flushCanvasFast();
+  else flushFrameDirtySpans();
+  const uint32_t doneUs = micros();
+  frameMirrorActive = true;
+  frameBaseSource = framePacketSource;
+  lastMirrorFrameMs = millis();
+  acknowledgeFrame("ok");
+  static uint32_t sampleStartMs = 0;
+  if (!frameReceivedCount) sampleStartMs = lastMirrorFrameMs;
+  if (++frameReceivedCount % 120U == 0) {
+    mirrorUsb.printf("[frame] count=%lu span=%lums seq=%lu type=%u bytes=%lu/%u rx=%luus decode=%luus flush=%luus\n",
+      (unsigned long)frameReceivedCount, lastMirrorFrameMs - sampleStartMs, (unsigned long)framePacketSeq,
+      (unsigned)framePacketType, (unsigned long)framePayloadLength, (unsigned)length,
+      (unsigned long)(receivedUs - framePacketStartUs), (unsigned long)(flushStartUs - receivedUs),
+      (unsigned long)(doneUs - flushStartUs));
+    sampleStartMs = lastMirrorFrameMs;
   }
   resetFrameParser();
 }
 
-static bool consumeFrameByte(uint8_t byte) {
+static void handleInputChunk(FrameInputSource source, const uint8_t *data, size_t size) {
+  if (framePacketSource != FRAME_INPUT_NONE && framePacketSource != source) return;
   frameParserLastByteMs = millis();
-  if (framePacketState == 0) {
-    if (byte == FRAME_MAGIC0) {
-      frameHeader[0] = byte;
-      frameHeaderPos = 1;
-      framePacketState = 1;
-      return true;
+  String &line = source == FRAME_INPUT_USB ? serialLine : wifiControlLine;
+  while (size) {
+    if (!frameHeaderPos) {
+      const uint8_t c = *data++;
+      --size;
+      if (c == FRAME_MAGIC0) {
+        framePacketStartUs = micros();
+        framePacketSource = source;
+        frameHeader[frameHeaderPos++] = c;
+      } else if (c == '\n' || c == '\r') {
+        if (line.length()) handleProtocolLine(line);
+        line = "";
+      } else if (line.length() < 220 && c >= 0x20 && c <= 0x7e) {
+        line += (char)c;
+      }
+      continue;
     }
-    return false;
-  }
-  if (framePacketState == 1) {
-    if (byte != FRAME_MAGIC1) {
+    if (frameHeaderPos == 1 && *data != FRAME_MAGIC1) {
       resetFrameParser();
-      return false;
+      continue;
     }
-    frameHeader[1] = byte;
-    frameHeaderPos = 2;
-    framePacketState = 2;
-    return true;
-  }
-  if (framePacketState == 2) {
-    frameHeader[frameHeaderPos++] = byte;
-    if (frameHeaderPos >= FRAME_HEADER_BYTES) {
-      if (!beginFramePacket()) return false;
-      if (framePayloadLength == 0) finishFramePacket();
-      else framePacketState = 3;
-    }
-    return true;
-  }
-  if (framePacketState == 3) {
-    if (framePayloadRead >= framePayloadLength) {
-      finishFramePacket();
-      return false;
-    }
-    static uint8_t runBytes[4];
-    runBytes[framePayloadRead & 3U] = byte;
-    frameRunningCrc = frameCrc32UpdateByte(frameRunningCrc, byte);
-    framePayloadRead++;
-    if (framePacketType == 1) {
-      if ((framePayloadRead & 3U) == 0) {
-        uint16_t count = readU16LE(runBytes);
-        uint16_t color = readU16LE(runBytes + 2);
-        if (count == 0 || !writeFrameRun(color, count)) {
-          acknowledgeFrame("reject");
-          frameMirrorActive = false;
-          resetFrameParser();
-          return false;
-        }
+    if (frameHeaderPos < FRAME_HEADER_BYTES) {
+      const size_t take = min<size_t>(size, FRAME_HEADER_BYTES - frameHeaderPos);
+      memcpy(frameHeader + frameHeaderPos, data, take);
+      frameHeaderPos += take;
+      data += take;
+      size -= take;
+      if (frameHeaderPos < FRAME_HEADER_BYTES) continue;
+      framePacketSeq = readU32LE(frameHeader + 4);
+      framePacketType = frameHeader[3];
+      frameRectX = readU16LE(frameHeader + 8);
+      frameRectY = readU16LE(frameHeader + 10);
+      frameRectW = readU16LE(frameHeader + 12);
+      frameRectH = readU16LE(frameHeader + 14);
+      framePayloadLength = readU32LE(frameHeader + 16);
+      if (frameHeader[2] != 1 || framePacketType < FRAME_FULL || framePacketType > FRAME_DEFLATE
+          || !framePayloadLength || framePayloadLength > FRAME_MAX_PAYLOAD
+          || !frameRectW || !frameRectH || frameRectX + frameRectW > LCD_WIDTH
+          || frameRectY + frameRectH > LCD_HEIGHT) {
+        rejectFrame("bad-header");
       }
-    } else {
-      frameDeltaRecord[frameDeltaRecordPos++] = byte;
-      if (frameDeltaRecordNeed == 0 && frameDeltaRecordPos == 2) {
-        uint16_t marker = readU16LE(frameDeltaRecord);
-        if (marker & 0x8000U) {
-          uint16_t count = marker & 0x7fffU;
-          if (count == 0 || (uint32_t)framePixelsWritten + count > (uint32_t)frameRectW * frameRectH) {
-            acknowledgeFrame("reject");
-            frameMirrorActive = false;
-            resetFrameParser();
-            return false;
-          }
-          if (!advanceFrameCursor(count)) {
-            acknowledgeFrame("reject");
-            frameMirrorActive = false;
-            resetFrameParser();
-            return false;
-          }
-          frameDeltaRecordPos = 0;
-          frameDeltaRecordNeed = 0;
-        } else {
-          if (marker == 0) {
-            acknowledgeFrame("reject");
-            frameMirrorActive = false;
-            resetFrameParser();
-            return false;
-          }
-          frameDeltaSkipCount = marker;
-          frameDeltaRecordNeed = 4;
-        }
-      } else if (frameDeltaRecordNeed == 4 && frameDeltaRecordPos == 4) {
-        frameDeltaColor = readU16LE(frameDeltaRecord + 2);
-        const uint32_t dirtyStart = framePixelsWritten;
-        if (!writeFrameRun(frameDeltaColor, frameDeltaSkipCount)) {
-          acknowledgeFrame("reject");
-          frameMirrorActive = false;
-          resetFrameParser();
-          return false;
-        }
-        markFrameDirtySpan(dirtyStart, frameDeltaSkipCount);
-        frameDeltaRecordPos = 0;
-        frameDeltaRecordNeed = 0;
-      }
+      continue;
     }
-    if (framePayloadRead >= framePayloadLength) {
-      if ((framePacketType == 2 && (frameDeltaRecordPos != 0 || frameDeltaRecordNeed != 0))) {
-        acknowledgeFrame("reject");
-        frameMirrorActive = false;
-        resetFrameParser();
-      } else {
-        finishFramePacket();
-      }
-    }
-    return true;
+    const size_t take = min<size_t>(size, framePayloadLength - framePayloadRead);
+    if (framePayload) memcpy(framePayload + framePayloadRead, data, take);
+    data += take;
+    size -= take;
+    framePayloadRead += take;
+    if (framePayloadRead == framePayloadLength) finishFramePacket();
   }
-  resetFrameParser();
-  return false;
 }
 
 // ============================================================
@@ -581,7 +478,7 @@ static bool loadGifPlayer(const char *path) {
   closeGifPlayer();
   File file = SPIFFS.open(path, FILE_READ);
   if (!file) {
-    Serial.printf("[gif] missing %s\n", path);
+    mirrorUsb.printf("[gif] missing %s\n", path);
     return false;
   }
   size_t size = file.size();
@@ -590,7 +487,7 @@ static bool loadGifPlayer(const char *path) {
   if (!data || file.read(data, size) != size) {
     if (data) free(data);
     file.close();
-    Serial.printf("[gif] read failed %s (%u bytes)\n", path, (unsigned)size);
+    mirrorUsb.printf("[gif] read failed %s (%u bytes)\n", path, (unsigned)size);
     return false;
   }
   file.close();
@@ -598,7 +495,7 @@ static bool loadGifPlayer(const char *path) {
   gd_GIF *gif = gd_open_gif_data(data);
   if (!gif) {
     free(data);
-    Serial.printf("[gif] decode open failed %s\n", path);
+    mirrorUsb.printf("[gif] decode open failed %s\n", path);
     return false;
   }
   strncpy(gifPlayer.path, path, sizeof(gifPlayer.path) - 1);
@@ -614,7 +511,7 @@ static bool loadGifPlayer(const char *path) {
     return false;
   }
   gd_render_frame(gif, gif->canvas);
-  Serial.printf("[gif] loaded %s %ux%u, %u bytes\n", path, gif->width, gif->height, (unsigned)size);
+  mirrorUsb.printf("[gif] loaded %s %ux%u, %u bytes\n", path, gif->width, gif->height, (unsigned)size);
   return true;
 }
 
@@ -1603,23 +1500,6 @@ void flushCanvasFast() {
 
 // Host-rendered delta frames only change a subset of pixels in the packet
 // rectangle. The dirty span table lets the display update only those rows.
-static void markFrameDirtySpan(uint32_t startIndex, uint16_t count) {
-  uint32_t index = startIndex;
-  uint32_t remaining = count;
-  while (remaining > 0) {
-    const uint16_t row = (uint16_t)(index / frameRectW);
-    const uint16_t col = (uint16_t)(index % frameRectW);
-    const uint16_t take = (uint16_t)min<uint32_t>(remaining, frameRectW - col);
-    if (row < frameRectH) {
-      if (col < frameDirtyMinX[row]) frameDirtyMinX[row] = col;
-      const uint16_t end = (uint16_t)(col + take - 1);
-      if (end > frameDirtyMaxX[row]) frameDirtyMaxX[row] = end;
-    }
-    index += take;
-    remaining -= take;
-  }
-}
-
 static void flushFrameDirtySpans() {
   if (frameRectW == 0 || frameRectH == 0) return;
   uint16_t row = 0;
@@ -1900,7 +1780,7 @@ static void resetAnimationForVisual() {
   animFrame = 0;
   lastFrameMs = 0;
   const char *path = wantedGifPath();
-  if (path && loadGifPlayer(path)) {
+  if (!frameMirrorActive && path && loadGifPlayer(path)) {
     drawGifFrameToCanvas();
     flushCanvasFast();
   }
@@ -1989,40 +1869,15 @@ static void handleProtocolLine(String line) {
   }
 }
 
-static void handleSerialByte(uint8_t byte) {
-  if (framePacketState != 0 || byte == FRAME_MAGIC0) {
-    if (consumeFrameByte(byte)) return;
-    // A malformed binary packet falls through only when this byte was not
-    // consumed as a valid frame byte, allowing normal text commands to work.
-  }
-  char c = (char)byte;
-  if (c == '\n' || c == '\r') {
-    if (serialLine.length() > 0) {
-      handleProtocolLine(serialLine);
-      serialLine = "";
-    }
-  } else if (serialLine.length() < 220 && byte >= 0x20 && byte <= 0x7e) {
-    serialLine += c;
-  }
-}
-
 void handleSerialInput() {
-  if (framePacketState != 0 && frameParserLastByteMs != 0
-      && millis() - frameParserLastByteMs > FRAME_PARSER_TIMEOUT_MS) {
-    Serial.printf("[frame] timeout seq=%lu read=%lu/%lu\n",
-      (unsigned long)framePacketSeq, (unsigned long)framePayloadRead,
-      (unsigned long)framePayloadLength);
-    acknowledgeFrame("timeout");
-    frameMirrorActive = false;
-    resetFrameParser();
+  if (frameHeaderPos && millis() - frameParserLastByteMs > FRAME_PARSER_TIMEOUT_MS) {
+    if (frameHeaderPos == FRAME_HEADER_BYTES) rejectFrame("timeout");
+    else resetFrameParser();
   }
-  static uint8_t serialChunk[1024];
-  while (Serial.available() > 0) {
-    const int available = Serial.available();
-    const size_t requested = (size_t)min(available, (int)sizeof(serialChunk));
-    const size_t received = Serial.read(serialChunk, requested);
-    if (received == 0) break;
-    for (size_t i = 0; i < received; i++) handleSerialByte(serialChunk[i]);
+  static uint8_t serialChunk[2048];
+  int received;
+  while ((received = mirrorUsb.read(serialChunk, sizeof(serialChunk))) > 0) {
+    handleInputChunk(FRAME_INPUT_USB, serialChunk, (size_t)received);
   }
 }
 
@@ -2173,15 +2028,15 @@ static void handleWifiUpdateUpload() {
   if (!wifiWebServer.authenticate(WIFI_OTA_USER, WIFI_OTA_PASSWORD)) return;
   HTTPUpload &upload = wifiWebServer.upload();
   if (upload.status == UPLOAD_FILE_START) {
-    Serial.printf("[ota] start %s\n", upload.filename.c_str());
-    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+    mirrorUsb.printf("[ota] start %s\n", upload.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(mirrorUsb);
   } else if (upload.status == UPLOAD_FILE_WRITE) {
-    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) Update.printError(Serial);
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) Update.printError(mirrorUsb);
   } else if (upload.status == UPLOAD_FILE_END) {
     if (Update.end(true)) {
-      Serial.printf("[ota] complete %u bytes\n", (unsigned)upload.totalSize);
+      mirrorUsb.printf("[ota] complete %u bytes\n", (unsigned)upload.totalSize);
     } else {
-      Update.printError(Serial);
+      Update.printError(mirrorUsb);
     }
   }
 }
@@ -2206,14 +2061,14 @@ static void startWifiPortal() {
   wifiApSsid = "Clawd-Setup-" + deviceName.substring(deviceName.length() - 4);
   wifiApPassword = String(WIFI_AP_PASSWORD_PREFIX) + deviceName.substring(deviceName.length() - 4);
   if (!WiFi.softAP(wifiApSsid.c_str(), wifiApPassword.c_str())) {
-    Serial.println("[wifi] soft AP start failed");
+    mirrorUsb.println("[wifi] soft AP start failed");
     return;
   }
   wifiDnsServer.start(53, "*", WiFi.softAPIP());
   wifiApActive = true;
   wifiPortalConfigured = true;
-  Serial.printf("[wifi] setup AP %s password %s at http://%s\n", wifiApSsid.c_str(), wifiApPassword.c_str(), WiFi.softAPIP().toString().c_str());
-  drawNetworkSetupScreen();
+  mirrorUsb.printf("[wifi] setup AP %s at http://%s\n", wifiApSsid.c_str(), WiFi.softAPIP().toString().c_str());
+  if (!frameMirrorActive && !frameHeaderPos) drawNetworkSetupScreen();
 }
 
 static void beginWifiRoutes() {
@@ -2241,24 +2096,26 @@ static void connectSavedWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(wifiSavedSsid.c_str(), wifiSavedPassword.c_str());
   wifiConnectStartedMs = millis();
-  Serial.printf("[wifi] connecting to %s\n", wifiSavedSsid.c_str());
+  mirrorUsb.printf("[wifi] connecting to %s\n", wifiSavedSsid.c_str());
 }
 
 static void onWifiConnected() {
-  Serial.printf("[wifi] connected, IP %s, control tcp://%s:%u\n", WiFi.localIP().toString().c_str(), WiFi.localIP().toString().c_str(), CLAWD_CONTROL_PORT);
+  mirrorUsb.printf("[wifi] connected, IP %s, control tcp://%s:%u\n", WiFi.localIP().toString().c_str(), WiFi.localIP().toString().c_str(), CLAWD_CONTROL_PORT);
   const String deviceName = wifiDeviceName();
   if (MDNS.begin(deviceName.c_str())) {
     MDNS.addService("clawd", "tcp", CLAWD_CONTROL_PORT);
     MDNS.addService("http", "tcp", 80);
-    Serial.printf("[wifi] mDNS http://%s.local/\n", deviceName.c_str());
+    mirrorUsb.printf("[wifi] mDNS http://%s.local/\n", deviceName.c_str());
   }
   if (wifiApActive) {
     wifiDnsServer.stop();
     WiFi.softAPdisconnect(true);
     wifiApActive = false;
   }
-  canvas->fillScreen(C_BLACK);
-  flushCanvasFast();
+  if (!frameMirrorActive && !frameHeaderPos) {
+    canvas->fillScreen(C_BLACK);
+    flushCanvasFast();
+  }
 }
 
 static void handleNetworkControl() {
@@ -2270,19 +2127,17 @@ static void handleNetworkControl() {
       clawdControlClient = incoming;
       clawdControlClient.setTimeout(50);
       wifiControlLine = String();
-      Serial.printf("[net] control client %s\n", clawdControlClient.remoteIP().toString().c_str());
+      mirrorUsb.printf("[net] control client %s\n", clawdControlClient.remoteIP().toString().c_str());
     }
   }
+  static uint8_t networkChunk[1024];
   while (clawdControlClient && clawdControlClient.connected() && clawdControlClient.available()) {
-    const char c = (char)clawdControlClient.read();
-    if (c == '\n' || c == '\r') {
-      if (wifiControlLine.length() > 0) {
-        handleProtocolLine(wifiControlLine);
-        wifiControlLine = String();
-      }
-    } else if (wifiControlLine.length() < 220 && c >= 0x20 && c <= 0x7e) {
-      wifiControlLine += c;
-    }
+    // TCP carries the exact same byte protocol as USB. Read in chunks so a
+    // full RGB565 frame does not get throttled to one byte per main-loop pass.
+    const int requested = min(clawdControlClient.available(), (int)sizeof(networkChunk));
+    const int received = clawdControlClient.read(networkChunk, requested);
+    if (received <= 0) break;
+    handleInputChunk(FRAME_INPUT_WLAN, networkChunk, (size_t)received);
   }
 }
 
@@ -2315,7 +2170,7 @@ static void serviceWifi() {
       WiFi.disconnect();
       WiFi.begin(wifiSavedSsid.c_str(), wifiSavedPassword.c_str());
       wifiConnectStartedMs = millis();
-      Serial.println("[wifi] retrying saved WLAN");
+      mirrorUsb.println("[wifi] retrying saved WLAN");
     }
   }
 }
@@ -2331,29 +2186,30 @@ static void loadWifiPreferences() {
 // 主流程
 // ============================================================
 void setup() {
-  Serial.setRxBufferSize(65536);
-  Serial.begin(8000000);
+  mirrorUsb.begin();
+  framePayload = (uint8_t *)ps_malloc(FRAME_MAX_PAYLOAD);
+  frameInflated = (uint8_t *)ps_malloc(FRAME_MAX_DEFLATE);
   Wire.begin(IIC_SDA, IIC_SCL);
 
-  Serial.println("Clawd-ESP32 pet starting...");
+  mirrorUsb.println("Clawd-ESP32 pet starting...");
 
-  Serial.printf("PSRAM size: %d bytes\n", ESP.getPsramSize());
-  Serial.printf("Free PSRAM: %d bytes\n", ESP.getFreePsram());
+  mirrorUsb.printf("PSRAM size: %d bytes\n", ESP.getPsramSize());
+  mirrorUsb.printf("Free PSRAM: %d bytes\n", ESP.getFreePsram());
 
   if (!gfx->begin()) {
-    Serial.println("gfx->begin() failed!");
+    mirrorUsb.println("gfx->begin() failed!");
   }
   bus->writeC8D8(0x36, 0xA0);
   gfx->setBrightness(128);
 
   if (!canvas->begin(GFX_SKIP_OUTPUT_BEGIN)) {
-    Serial.println("canvas->begin() FAILED!");
+    mirrorUsb.println("canvas->begin() FAILED!");
   } else {
-    Serial.println("canvas->begin() OK");
+    mirrorUsb.println("canvas->begin() OK");
   }
 
   bool fsOk = SPIFFS.begin(false);
-  Serial.printf("SPIFFS: %s, total=%u, used=%u\n", fsOk ? "OK" : "FAILED",
+  mirrorUsb.printf("SPIFFS: %s, total=%u, used=%u\n", fsOk ? "OK" : "FAILED",
                 fsOk ? (unsigned)SPIFFS.totalBytes() : 0U,
                 fsOk ? (unsigned)SPIFFS.usedBytes() : 0U);
 
@@ -2363,18 +2219,26 @@ void setup() {
   loadWifiPreferences();
   connectSavedWifi();
 
-  Serial.println("Ready. Original Clawd GIF playback + fallback states.");
-  Serial.println("  state: 0=idle 1=thinking 2=working 3=juggling 4=error");
-  Serial.println("         5=attention 6=notification 7=sleeping 8=roam");
-  Serial.println("         9=yawn a=doze b=collapse c=carry d=sweep e=wake f=dizzy");
-  Serial.println("  tier:  working/juggling 后跟 1~9 表示分层");
+  mirrorUsb.println("Ready. Original Clawd GIF playback + fallback states.");
+  mirrorUsb.println("  state: 0=idle 1=thinking 2=working 3=juggling 4=error");
+  mirrorUsb.println("         5=attention 6=notification 7=sleeping 8=roam");
+  mirrorUsb.println("         9=yawn a=doze b=collapse c=carry d=sweep e=wake f=dizzy");
+  mirrorUsb.println("  tier:  working/juggling 后跟 1~9 表示分层");
 
   stateStartMs = millis();
 }
 
 void loop() {
   handleSerialInput();
-  serviceWifi();
+
+  // TCP packets often arrive in multiple segments. Continue draining the
+  // active link while deferring slow web requests and local GIF playback.
+  if (framePacketSource == FRAME_INPUT_WLAN) handleNetworkControl();
+  else if (framePacketSource == FRAME_INPUT_NONE) serviceWifi();
+  if (frameHeaderPos) {
+    yield();
+    return;
+  }
 
   // While host-rendered frames are arriving, the framebuffer is authoritative.
   // If the USB process disappears, resume the local GIF/fallback renderer after
@@ -2386,7 +2250,10 @@ void loop() {
     yield();
     return;
   }
-  if (frameMirrorActive && now - lastMirrorFrameMs >= 1500UL) frameMirrorActive = false;
+  if (frameMirrorActive && now - lastMirrorFrameMs >= 1500UL) {
+    frameMirrorActive = false;
+    frameBaseSource = FRAME_INPUT_NONE;
+  }
   uint32_t frameDelay = 100;
   if (gifPlayer.ready && gifPlayer.gif && wantedGifPath()) {
     frameDelay = (uint32_t)gifPlayer.gif->gce.delay * 10U;

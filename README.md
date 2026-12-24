@@ -19,6 +19,8 @@ brew install arduino-cli
 ./tools/flash.sh
 ```
 
+The default flash command updates the application and GIF assets while preserving the NVS partition, including saved WLAN credentials. Use `FULL_FLASH=1 ./tools/flash.sh` only for a blank board or a deliberately reset device.
+
 If more than one serial port is connected, pass the board port explicitly
 
 ```bash
@@ -33,9 +35,11 @@ The first build installs these pinned dependencies automatically
 
 Windows users can install `arduino-cli` from the official Arduino CLI release, then run the equivalent build and upload commands from a shell that supports the scripts. The firmware target is the Waveshare ESP32-S3-Touch-AMOLED-2.16 with 16 MB Flash, OPI PSRAM, and USB CDC enabled.
 
-## Flashing warning
+## Flashing behavior
 
-`tools/flash.sh` erases the full 16 MB Flash before writing the standalone Clawd firmware. This removes the firmware, applications, settings, and data currently on the board. It is suitable for a blank board or a board where the current contents have been backed up.
+`tools/flash.sh` preserves the NVS partition by default. This keeps saved WLAN credentials and other non-application settings while updating the application at `0x10000` and the GIF assets at `0x610000`.
+
+For a blank board, or when a complete reset is intentional, run `FULL_FLASH=1 ./tools/flash.sh`. That mode erases the full 16 MB Flash and removes firmware, applications, settings, WLAN credentials, and data. Back up the board first.
 
 The board may need to enter download mode. Hold `BOOT`, tap `RESET`, release `BOOT`, and run the command again if the port cannot connect.
 

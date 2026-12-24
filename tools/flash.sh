@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/arduino}"
 PORT="${1:-${PORT:-}}"
 BAUD="${BAUD:-921600}"
+FULL_FLASH="${FULL_FLASH:-0}"
 
 fail() {
   printf 'Error: %s\n' "$*" >&2
@@ -59,26 +60,42 @@ done
 ESPTOOL="$(find_esptool || true)"
 [[ -n "$ESPTOOL" ]] || fail "esptool was not found. Run tools/build.sh first so the ESP32 toolchain is installed."
 
-printf 'About to erase the full 16 MB Flash on %s and install the standalone Clawd firmware.\n' "$PORT"
-printf 'This removes the firmware and data currently on the board.\n'
-printf 'Press Ctrl-C within 5 seconds to cancel.\n'
-sleep 5
+if [[ "$FULL_FLASH" == "1" ]]; then
+  printf 'About to erase the full 16 MB Flash on %s and install the standalone Clawd firmware.\n' "$PORT"
+  printf 'This removes firmware, WLAN credentials, applications, settings, and data currently on the board.\n'
+  printf 'Press Ctrl-C within 5 seconds to cancel.\n'
+  sleep 5
 
-"$ESPTOOL" \
-  --chip esp32s3 \
-  --port "$PORT" \
-  --baud "$BAUD" \
-  --before default-reset \
-  --after hard-reset \
-  write-flash \
-  --erase-all \
-  --flash-mode dio \
-  --flash-freq 80m \
-  --flash-size 16MB \
-  0x0000 "$BUILD_DIR/clawd_esp32.ino.bootloader.bin" \
-  0x8000 "$BUILD_DIR/clawd_esp32.ino.partitions.bin" \
-  0xE000 "$BUILD_DIR/boot_app0.bin" \
-  0x10000 "$BUILD_DIR/clawd_esp32.ino.bin" \
-  0x610000 "$BUILD_DIR/clawd_esp32.spiffs.bin"
+  "$ESPTOOL" \
+    --chip esp32s3 \
+    --port "$PORT" \
+    --baud "$BAUD" \
+    --before default-reset \
+    --after hard-reset \
+    write-flash \
+    --erase-all \
+    --flash-mode dio \
+    --flash-freq 80m \
+    --flash-size 16MB \
+    0x0000 "$BUILD_DIR/clawd_esp32.ino.bootloader.bin" \
+    0x8000 "$BUILD_DIR/clawd_esp32.ino.partitions.bin" \
+    0xE000 "$BUILD_DIR/boot_app0.bin" \
+    0x10000 "$BUILD_DIR/clawd_esp32.ino.bin" \
+    0x610000 "$BUILD_DIR/clawd_esp32.spiffs.bin"
+else
+  printf 'Updating application and GIF assets on %s while preserving NVS/WLAN settings.\n' "$PORT"
+  "$ESPTOOL" \
+    --chip esp32s3 \
+    --port "$PORT" \
+    --baud "$BAUD" \
+    --before default-reset \
+    --after hard-reset \
+    write-flash \
+    --flash-mode dio \
+    --flash-freq 80m \
+    --flash-size 16MB \
+    0x10000 "$BUILD_DIR/clawd_esp32.ino.bin" \
+    0x610000 "$BUILD_DIR/clawd_esp32.spiffs.bin"
+fi
 
 printf '\nFlash complete. The board should reboot into the standalone Clawd firmware.\n'
