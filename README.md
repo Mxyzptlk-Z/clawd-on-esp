@@ -99,6 +99,14 @@ The HTTP page also provides an OTA update form. From the repository, update the 
 
 The OTA page uses the default credentials `admin` / `clawd-ota`. Change these constants in the firmware before distributing a public build.
 
+## Touch feedback
+
+The firmware reads the board's CST9220 touch controller and recognizes a long press on the pet after about 300 ms. While the finger remains down, the board shows the drag reaction and sends drag-start, drag-move, and drag-end events through the active mirror link. USB and WLAN mirror sessions are supported.
+
+When the desktop mirror is running, the computer uses the original Clawd drag reaction. When the board is running by itself, it plays `clawd-react-drag.gif` locally and returns to the selected animation after release.
+
+The touch mapping follows the Waveshare board orientation. No extra touch configuration is required after flashing.
+
 ## Current firmware scope
 
 The current flashable firmware is the standalone Clawd display and transport prototype. It includes the ESP32 firmware, GIF fallback animations, host-rendered frame protocol, WLAN setup, OTA application updates, and USB or WLAN state bridges.

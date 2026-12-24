@@ -231,6 +231,191 @@ static void flushCanvasFast();
 static void flushCanvasRect(uint16_t x, uint16_t y, uint16_t width, uint16_t height);
 static void flushFrameDirtySpans();
 static void handleProtocolLine(String line);
+static void resetAnimationForVisual();
+
+// CST9220 touch bridge. The controller reports two 5-byte points at 0xD000
+// and acknowledges each read with 0xAB. Touch events are sent over whichever
+// control link is currently carrying the desktop mirror.
+static const uint8_t CST9220_I2C_ADDRESS = 0x5A;
+static const uint16_t CST9220_TOUCH_REGISTER = 0xD000;
+static const uint8_t CST9220_TOUCH_ACK = 0xAB;
+static const uint8_t CST9220_MAX_POINTS = 2;
+static const unsigned long TOUCH_POLL_INTERVAL_MS = 12UL;
+static const unsigned long TOUCH_LONG_PRESS_MS = 300UL;
+static const int16_t TOUCH_MOVE_THRESHOLD = 4;
+static const int16_t TOUCH_HIT_PADDING_X = 30;
+static const int16_t TOUCH_HIT_PADDING_Y = 30;
+
+volatile bool touchInterruptPending = false;
+bool touchOnline = false;
+bool touchContact = false;
+bool touchDragActive = false;
+int16_t touchDownX = 0, touchDownY = 0;
+int16_t touchLastX = 0, touchLastY = 0;
+int16_t touchDragDirectionX = 0;
+unsigned long touchDownMs = 0;
+unsigned long touchLastPollMs = 0;
+
+static void IRAM_ATTR onTouchInterrupt() {
+  touchInterruptPending = true;
+}
+
+static bool readCst9220Point(int16_t *x, int16_t *y) {
+  if (!x || !y) return false;
+
+  Wire.beginTransmission(CST9220_I2C_ADDRESS);
+  Wire.write((uint8_t)(CST9220_TOUCH_REGISTER >> 8));
+  Wire.write((uint8_t)(CST9220_TOUCH_REGISTER & 0xff));
+  if (Wire.endTransmission(false) != 0) return false;
+
+  uint8_t report[CST9220_MAX_POINTS * 5 + 5] = {0};
+  const size_t requested = sizeof(report);
+  const size_t received = Wire.requestFrom((int)CST9220_I2C_ADDRESS, (int)requested, (int)true);
+  for (size_t i = received; i < requested && Wire.available(); i++) (void)Wire.read();
+  if (received < requested) {
+    while (Wire.available()) (void)Wire.read();
+    return false;
+  }
+  for (size_t i = 0; i < requested; i++) report[i] = Wire.read();
+
+  // Acknowledge the controller report even when it contains no finger.
+  Wire.beginTransmission(CST9220_I2C_ADDRESS);
+  Wire.write((uint8_t)(CST9220_TOUCH_REGISTER >> 8));
+  Wire.write((uint8_t)(CST9220_TOUCH_REGISTER & 0xff));
+  Wire.write(CST9220_TOUCH_ACK);
+  Wire.endTransmission();
+
+  if (report[6] != CST9220_TOUCH_ACK) return false;
+  const uint8_t count = report[5] & 0x7f;
+  if (count == 0 || count > CST9220_MAX_POINTS) return false;
+
+  const uint8_t *point = report;
+  const uint8_t event = point[0] & 0x0f;
+  if (event != 0x06) return false;
+  *x = (int16_t)(((uint16_t)point[1] << 4) | (point[3] >> 4));
+  *y = (int16_t)(((uint16_t)point[2] << 4) | (point[3] & 0x0f));
+
+  // Match the Waveshare orientation used by the original touch example.
+  // It swaps X/Y and mirrors the resulting X axis.
+  const int16_t rawX = *x;
+  const int16_t rawY = *y;
+  *x = LCD_WIDTH - rawY;
+  *y = rawX;
+  *x = constrain(*x, 0, LCD_WIDTH - 1);
+  *y = constrain(*y, 0, LCD_HEIGHT - 1);
+  return true;
+}
+
+static bool touchControllerPresent() {
+  Wire.beginTransmission(CST9220_I2C_ADDRESS);
+  return Wire.endTransmission() == 0;
+}
+
+static bool touchInsidePet(int16_t x, int16_t y) {
+  // In mirror mode use the actual framebuffer. This avoids assuming where a
+  // themed pet sits inside the 480x480 capture and also handles accessories.
+  if (frameMirrorActive && canvas) {
+    uint16_t *fb = canvas->getFramebuffer();
+    if (fb) {
+      const int16_t radius = 18;
+      const int16_t left = max<int16_t>(0, x - radius);
+      const int16_t top = max<int16_t>(0, y - radius);
+      const int16_t right = min<int16_t>(LCD_WIDTH - 1, x + radius);
+      const int16_t bottom = min<int16_t>(LCD_HEIGHT - 1, y + radius);
+      for (int16_t py = top; py <= bottom; py++) {
+        for (int16_t px = left; px <= right; px++) {
+          if (fb[(size_t)py * LCD_WIDTH + px] != C_BLACK) return true;
+        }
+      }
+      return false;
+    }
+  }
+  const int16_t left = max<int16_t>(0, g_crabX - TOUCH_HIT_PADDING_X);
+  const int16_t top = max<int16_t>(0, g_crabY - TOUCH_HIT_PADDING_Y);
+  const int16_t right = min<int16_t>(LCD_WIDTH - 1, g_crabX + g_crabW + TOUCH_HIT_PADDING_X);
+  const int16_t bottom = min<int16_t>(LCD_HEIGHT - 1, g_crabY + g_crabH + TOUCH_HIT_PADDING_Y);
+  return x >= left && x <= right && y >= top && y <= bottom;
+}
+
+static void sendTouchEvent(const char *event, const char *direction, int16_t x, int16_t y) {
+  char line[96];
+  snprintf(line, sizeof(line), "@TOUCH|%s|%s|%d|%d\n", event,
+           direction && direction[0] ? direction : "none", (int)x, (int)y);
+  const FrameInputSource activeSource = frameMirrorActive ? frameBaseSource : framePacketSource;
+  if (activeSource == FRAME_INPUT_WLAN
+      || (activeSource == FRAME_INPUT_NONE && clawdControlClient && clawdControlClient.connected())) {
+    if (clawdControlClient && clawdControlClient.connected()) clawdControlClient.print(line);
+    return;
+  }
+  mirrorUsb.print(line);
+}
+
+static const char *touchDirectionName(int16_t dx) {
+  if (dx < 0) return "left";
+  if (dx > 0) return "right";
+  return "none";
+}
+
+static void setLocalTouchDrag(bool active) {
+  if (touchDragActive == active) return;
+  touchDragActive = active;
+  resetAnimationForVisual();
+}
+
+static void serviceTouch() {
+  const unsigned long now = millis();
+  if (!touchOnline) return;
+  noInterrupts();
+  const bool interruptPending = touchInterruptPending;
+  touchInterruptPending = false;
+  interrupts();
+  if (touchContact) {
+    if (now - touchLastPollMs < TOUCH_POLL_INTERVAL_MS) return;
+  } else if (!interruptPending && now - touchLastPollMs < TOUCH_POLL_INTERVAL_MS) {
+    return;
+  }
+  touchLastPollMs = now;
+
+  int16_t x = 0, y = 0;
+  const bool pressed = readCst9220Point(&x, &y);
+  if (pressed) {
+    if (!touchContact) {
+      touchContact = true;
+      touchDownX = touchLastX = x;
+      touchDownY = touchLastY = y;
+      touchDragDirectionX = 0;
+      touchDownMs = now;
+      return;
+    }
+
+    const int16_t stepX = x - touchLastX;
+    touchLastX = x;
+    touchLastY = y;
+    if (stepX <= -TOUCH_MOVE_THRESHOLD || stepX >= TOUCH_MOVE_THRESHOLD) {
+      touchDragDirectionX = stepX < 0 ? -1 : 1;
+    }
+
+    if (!touchDragActive && now - touchDownMs >= TOUCH_LONG_PRESS_MS) {
+      if (touchInsidePet(touchDownX, touchDownY)) {
+        setLocalTouchDrag(true);
+        sendTouchEvent("drag-start", touchDirectionName(touchDragDirectionX), x, y);
+      }
+    } else if (touchDragActive
+               && (stepX <= -TOUCH_MOVE_THRESHOLD || stepX >= TOUCH_MOVE_THRESHOLD)) {
+      sendTouchEvent("drag-move", touchDirectionName(touchDragDirectionX), x, y);
+    }
+    return;
+  }
+
+  if (!touchContact) return;
+  const bool wasDragging = touchDragActive;
+  touchContact = false;
+  if (wasDragging) {
+    sendTouchEvent("drag-end", touchDirectionName(touchDragDirectionX), touchLastX, touchLastY);
+    setLocalTouchDrag(false);
+  }
+  touchDragDirectionX = 0;
+}
 
 static uint16_t readU16LE(const uint8_t *p) {
   return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
@@ -564,6 +749,7 @@ static const char *gifPathForFile(const String &file) {
 }
 
 static const char *wantedGifPath() {
+  if (touchDragActive) return "/clawd-react-drag.gif";
   if (selectedVisualFile.length() > 0) return gifPathForFile(selectedVisualFile);
   return resourcePathFor(currentState);
 }
@@ -2190,11 +2376,21 @@ void setup() {
   framePayload = (uint8_t *)ps_malloc(FRAME_MAX_PAYLOAD);
   frameInflated = (uint8_t *)ps_malloc(FRAME_MAX_DEFLATE);
   Wire.begin(IIC_SDA, IIC_SCL);
+  Wire.setClock(400000);
+  pinMode(TP_RST, OUTPUT);
+  digitalWrite(TP_RST, LOW);
+  delay(10);
+  digitalWrite(TP_RST, HIGH);
+  delay(50);
+  pinMode(TP_INT, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(TP_INT), onTouchInterrupt, FALLING);
+  touchOnline = touchControllerPresent();
 
   mirrorUsb.println("Clawd-ESP32 pet starting...");
 
   mirrorUsb.printf("PSRAM size: %d bytes\n", ESP.getPsramSize());
   mirrorUsb.printf("Free PSRAM: %d bytes\n", ESP.getFreePsram());
+  mirrorUsb.printf("Touch CST9220: %s\n", touchOnline ? "online" : "not detected");
 
   if (!gfx->begin()) {
     mirrorUsb.println("gfx->begin() failed!");
@@ -2230,6 +2426,7 @@ void setup() {
 
 void loop() {
   handleSerialInput();
+  serviceTouch();
 
   // TCP packets often arrive in multiple segments. Continue draining the
   // active link while deferring slow web requests and local GIF playback.
