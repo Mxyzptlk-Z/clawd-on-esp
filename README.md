@@ -15,11 +15,11 @@ cd clawd-on-esp
 # Install arduino-cli once. macOS with Homebrew
 brew install arduino-cli
 
-# Connect the ESP32-S3 and run
-./tools/flash.sh
+# Connect a blank ESP32-S3 and install the complete firmware
+FULL_FLASH=1 ./tools/flash.sh
 ```
 
-The default flash command updates the application and GIF assets while preserving the NVS partition, including saved WLAN credentials. Use `FULL_FLASH=1 ./tools/flash.sh` only for a blank board or a deliberately reset device.
+For a blank board, use `FULL_FLASH=1 ./tools/flash.sh` so the bootloader, partition table, application, and GIF assets are written. After the first install, use `./tools/flash.sh` for application and GIF updates while preserving the NVS partition, including saved WLAN credentials. Use full flash again only for a deliberately reset device.
 
 If more than one serial port is connected, pass the board port explicitly
 
@@ -56,6 +56,10 @@ Build artifacts are written to `build/arduino/`, which is ignored by Git. The SP
 Flash an existing build without compiling again
 
 ```bash
+# For a blank board
+FULL_FLASH=1 SKIP_BUILD=1 ./tools/flash.sh /dev/cu.usbmodem1101
+
+# For a board that already has this firmware's bootloader and partition table
 SKIP_BUILD=1 ./tools/flash.sh /dev/cu.usbmodem1101
 ```
 
