@@ -107,6 +107,16 @@ When the desktop mirror is running, the computer uses the original Clawd drag re
 
 The touch mapping follows the Waveshare board orientation. No extra touch configuration is required after flashing.
 
+## Key3 interaction
+
+The board's user button is Key3 on GPIO18. It is active-low and uses the internal pull-up. BOOT and PWR keep their board-level functions.
+
+- Short press: play a random left, right, or annoyed reaction.
+- Double press: play the double-jump reaction.
+- Long press: hold the drag reaction until release.
+
+Without the desktop mirror, these reactions use the bundled GIF files locally. With the USB or WLAN mirror running, the firmware sends `@BUTTON` events to the desktop and the desktop renders the original SVG reactions before the next captured frame is sent to the board.
+
 ## Current firmware scope
 
 The current flashable firmware is the standalone Clawd display and transport prototype. It includes the ESP32 firmware, GIF fallback animations, host-rendered frame protocol, WLAN setup, OTA application updates, and USB or WLAN state bridges.

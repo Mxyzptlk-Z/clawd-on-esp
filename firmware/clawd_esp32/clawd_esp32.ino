@@ -232,6 +232,7 @@ static void flushCanvasRect(uint16_t x, uint16_t y, uint16_t width, uint16_t hei
 static void flushFrameDirtySpans();
 static void handleProtocolLine(String line);
 static void resetAnimationForVisual();
+static void serviceUserButton();
 
 // CST9220 touch bridge. The controller reports two 5-byte points at 0xD000
 // and acknowledges each read with 0xAB. Touch events are sent over whichever
@@ -255,6 +256,22 @@ int16_t touchLastX = 0, touchLastY = 0;
 int16_t touchDragDirectionX = 0;
 unsigned long touchDownMs = 0;
 unsigned long touchLastPollMs = 0;
+
+// Key3 / GPIO18 interaction. The key is active-low and intentionally keeps
+// BOOT and PWR untouched. Single, double and long presses work both offline
+// and through the desktop mirror.
+static const unsigned long USER_KEY_DEBOUNCE_MS = 35UL;
+static const unsigned long USER_KEY_LONG_PRESS_MS = 700UL;
+static const unsigned long USER_KEY_DOUBLE_CLICK_MS = 360UL;
+bool userKeyRawPressed = false;
+bool userKeyStablePressed = false;
+bool userKeyLongActive = false;
+bool userKeyClickPending = false;
+unsigned long userKeyLastRawChangeMs = 0;
+unsigned long userKeyDownMs = 0;
+unsigned long userKeyClickReleasedMs = 0;
+String localButtonReactionFile;
+unsigned long localButtonReactionUntilMs = 0;
 
 static void IRAM_ATTR onTouchInterrupt() {
   touchInterruptPending = true;
@@ -354,6 +371,85 @@ static const char *touchDirectionName(int16_t dx) {
   if (dx < 0) return "left";
   if (dx > 0) return "right";
   return "none";
+}
+
+static void sendButtonEvent(const char *event, const char *variant) {
+  char line[96];
+  snprintf(line, sizeof(line), "@BUTTON|%s|%s\n", event && event[0] ? event : "unknown",
+           variant && variant[0] ? variant : "none");
+  const FrameInputSource activeSource = frameMirrorActive ? frameBaseSource : framePacketSource;
+  if (activeSource == FRAME_INPUT_WLAN
+      || (activeSource == FRAME_INPUT_NONE && clawdControlClient && clawdControlClient.connected())) {
+    if (clawdControlClient && clawdControlClient.connected()) clawdControlClient.print(line);
+    return;
+  }
+  mirrorUsb.print(line);
+}
+
+static void setLocalButtonReaction(const char *file, unsigned long durationMs) {
+  if (!file) return;
+  localButtonReactionFile = file;
+  localButtonReactionUntilMs = millis() + durationMs;
+  resetAnimationForVisual();
+}
+
+static void triggerButtonAction(const char *event, const char *variant) {
+  sendButtonEvent(event, variant);
+  if (frameMirrorActive) return;
+  if (!strcmp(event, "short")) {
+    if (!strcmp(variant, "left")) setLocalButtonReaction("/clawd-react-left.gif", 2500UL);
+    else if (!strcmp(variant, "right")) setLocalButtonReaction("/clawd-react-right.gif", 2500UL);
+    else setLocalButtonReaction("/clawd-react-annoyed.gif", 3500UL);
+  } else if (!strcmp(event, "double")) {
+    setLocalButtonReaction("/clawd-react-double-jump.gif", 3500UL);
+  }
+}
+
+static void serviceUserButton() {
+  const unsigned long now = millis();
+  const bool rawPressed = digitalRead(USER_KEY_PIN) == LOW;
+
+  if (rawPressed != userKeyRawPressed) {
+    userKeyRawPressed = rawPressed;
+    userKeyLastRawChangeMs = now;
+  }
+  if (now - userKeyLastRawChangeMs < USER_KEY_DEBOUNCE_MS) return;
+
+  if (userKeyStablePressed != userKeyRawPressed) {
+    userKeyStablePressed = userKeyRawPressed;
+    if (userKeyStablePressed) {
+      userKeyDownMs = now;
+      userKeyLongActive = false;
+    } else if (userKeyLongActive) {
+      userKeyLongActive = false;
+      sendButtonEvent("long-end", "drag");
+      if (!frameMirrorActive) resetAnimationForVisual();
+    } else if (userKeyClickPending && now - userKeyClickReleasedMs <= USER_KEY_DOUBLE_CLICK_MS) {
+      userKeyClickPending = false;
+      triggerButtonAction("double", "jump");
+    } else {
+      userKeyClickPending = true;
+      userKeyClickReleasedMs = now;
+    }
+  }
+
+  if (userKeyStablePressed && !userKeyLongActive
+      && now - userKeyDownMs >= USER_KEY_LONG_PRESS_MS) {
+    userKeyLongActive = true;
+    sendButtonEvent("long-start", "drag");
+    if (!frameMirrorActive) {
+      localButtonReactionFile = "";
+      localButtonReactionUntilMs = 0;
+      resetAnimationForVisual();
+    }
+  }
+
+  if (userKeyClickPending && !userKeyStablePressed
+      && now - userKeyClickReleasedMs > USER_KEY_DOUBLE_CLICK_MS) {
+    userKeyClickPending = false;
+    const uint32_t choice = esp_random() % 3U;
+    triggerButtonAction("short", choice == 0 ? "left" : (choice == 1 ? "right" : "annoyed"));
+  }
 }
 
 static void setLocalTouchDrag(bool active) {
@@ -749,7 +845,8 @@ static const char *gifPathForFile(const String &file) {
 }
 
 static const char *wantedGifPath() {
-  if (touchDragActive) return "/clawd-react-drag.gif";
+  if (touchDragActive || userKeyLongActive) return "/clawd-react-drag.gif";
+  if (localButtonReactionFile.length() > 0) return localButtonReactionFile.c_str();
   if (selectedVisualFile.length() > 0) return gifPathForFile(selectedVisualFile);
   return resourcePathFor(currentState);
 }
@@ -2385,12 +2482,17 @@ void setup() {
   pinMode(TP_INT, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(TP_INT), onTouchInterrupt, FALLING);
   touchOnline = touchControllerPresent();
+  pinMode(USER_KEY_PIN, INPUT_PULLUP);
+  userKeyRawPressed = digitalRead(USER_KEY_PIN) == LOW;
+  userKeyStablePressed = userKeyRawPressed;
+  userKeyLastRawChangeMs = millis();
 
   mirrorUsb.println("Clawd-ESP32 pet starting...");
 
   mirrorUsb.printf("PSRAM size: %d bytes\n", ESP.getPsramSize());
   mirrorUsb.printf("Free PSRAM: %d bytes\n", ESP.getFreePsram());
   mirrorUsb.printf("Touch CST9220: %s\n", touchOnline ? "online" : "not detected");
+  mirrorUsb.printf("User button Key3 GPIO%d: ready\n", USER_KEY_PIN);
 
   if (!gfx->begin()) {
     mirrorUsb.println("gfx->begin() failed!");
@@ -2427,6 +2529,13 @@ void setup() {
 void loop() {
   handleSerialInput();
   serviceTouch();
+  serviceUserButton();
+  if (localButtonReactionFile.length() > 0 && !userKeyLongActive
+      && millis() >= localButtonReactionUntilMs) {
+    localButtonReactionFile = "";
+    localButtonReactionUntilMs = 0;
+    resetAnimationForVisual();
+  }
 
   // TCP packets often arrive in multiple segments. Continue draining the
   // active link while deferring slow web requests and local GIF playback.

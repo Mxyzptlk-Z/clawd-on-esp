@@ -24,6 +24,10 @@
 #define TP_INT  11
 #define TP_RST  40
 
+// --- 用户按键 (Key3) ---
+// 按下时接地，使用 INPUT_PULLUP。BOOT/PWR 保留原厂用途。
+#define USER_KEY_PIN 18
+
 // --- 音频 (ES7210 / ES8311) ---
 #define PIN_ES7210_BCLK  9
 #define PIN_ES7210_LRCK  45
