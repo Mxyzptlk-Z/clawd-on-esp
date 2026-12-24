@@ -391,7 +391,7 @@ def main():
     parser.add_argument("--pair", default=None, help="Clawd 配对码（如 P59B-A80W），自动换取 token（推荐）")
     parser.add_argument("--token", default=None, help="Clawd 配对 token（32 位 hex，与 --pair 二选一）")
     parser.add_argument("--serial", default=None, help="ESP32 串口。与 --device-host 二选一")
-    parser.add_argument("--device-host", default=None, help="ESP32 的 WLAN 地址或 mDNS 名称，例如 clawd-01e8.local")
+    parser.add_argument("--device-host", default=None, help="ESP32 的 WLAN 地址或 mDNS 名称，例如 clawd-XXXX.local")
     parser.add_argument("--device-port", type=int, default=23335, help="ESP32 WLAN 控制端口（默认 23335）")
     parser.add_argument("--baud", type=int, default=115200, help="串口波特率")
     parser.add_argument("--ssl", action="store_true", help="使用 wss（默认 ws）")

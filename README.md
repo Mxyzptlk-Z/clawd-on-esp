@@ -69,7 +69,7 @@ The standalone firmware now has its own WLAN setup flow and does not need the or
 4. Select the WLAN, enter its password, and save. The credentials are stored in the ESP32 NVS and survive reboot.
 5. After it joins the WLAN, the device exposes a control socket on TCP port `23335` and a setup/status page on HTTP port `80`.
 
-The device advertises an mDNS name such as `clawd-01e8.local`. The bridge can send Clawd state and visual commands over WLAN, so the normal bridge process no longer needs the USB cable:
+The device advertises an mDNS name such as `clawd-XXXX.local`, where `XXXX` is the last four hexadecimal digits of that device MAC address. The bridge can send Clawd state and visual commands over WLAN, so the normal bridge process no longer needs the USB cable:
 
 ```bash
 python3 -m pip install websocket-client
@@ -77,7 +77,7 @@ python3 -m pip install websocket-client
 python3 -m pip install pyserial
 python3 bridge/bridge.py \
   --pair P59B-A80W \
-  --device-host clawd-01e8.local
+  --device-host clawd-XXXX.local
 ```
 
 The USB path remains available as a fallback:
@@ -90,7 +90,7 @@ The HTTP page also provides an OTA update form. From the repository, update the 
 
 ```bash
 ./tools/build.sh
-./tools/ota.sh clawd-01e8.local
+./tools/ota.sh clawd-XXXX.local
 ```
 
 The OTA page uses the default credentials `admin` / `clawd-ota`. Change these constants in the firmware before distributing a public build.
@@ -99,7 +99,7 @@ The OTA page uses the default credentials `admin` / `clawd-ota`. Change these co
 
 The current flashable firmware is the standalone Clawd display and transport prototype. It includes the ESP32 firmware, GIF fallback animations, host-rendered frame protocol, WLAN setup, OTA application updates, and USB or WLAN state bridges.
 
-The original Waveshare Factory and Brookesia source is included as an integration baseline. It retains the source for `Settings → WLAN` and the original launcher, but the Clawd launcher entry has not yet been integrated into that original desktop. Flashing `tools/flash.sh` therefore installs the standalone Clawd firmware and does not preserve the original desktop applications. WLAN setup in the standalone firmware is implemented independently of the original desktop.
+This repository contains the standalone Clawd firmware and does not include the original factory desktop or Brookesia source. Flashing `tools/flash.sh` installs the standalone Clawd firmware and does not preserve the original desktop applications. WLAN setup in the standalone firmware is implemented independently of the original desktop.
 
 ## Repository contents
 
@@ -109,8 +109,6 @@ The original Waveshare Factory and Brookesia source is included as an integratio
 - `tools/flash.sh` detects the serial port and flashes bootloader, partition table, application, and SPIFFS.
 - `tools/ota.sh` uploads a newly built application over WLAN without erasing saved WLAN credentials or GIF assets.
 - `tools` also contains the SVG-to-Arduino helper and generated drawing snippets used during development.
-- `waveshare/factory` contains the original Factory launcher source, including the Settings and WLAN path.
-- `waveshare/brookesia` contains the Brookesia runtime baseline referenced by the Factory project.
 
 ## Optional bridge dependencies
 
@@ -130,4 +128,4 @@ python3 bridge/bridge.py --help
 
 ## Source and asset notices
 
-The ESP32 work in this repository was developed for this project. The Clawd animation assets and derived drawing data originate from the Clawd on Desk project and remain subject to the original license and notices in `CLAWD-ON-DESK-LICENSE.txt`. The Waveshare source under `waveshare/` retains the upstream license files included with that source tree.
+The ESP32 work in this repository was developed for this project. The Clawd animation assets and derived drawing data originate from the Clawd on Desk project and remain subject to the original license and notices in `CLAWD-ON-DESK-LICENSE.txt`. The firmware targets the Waveshare ESP32-S3-Touch-AMOLED-2.16 board, while the repository keeps only the project-specific board configuration needed to build the Clawd firmware.
