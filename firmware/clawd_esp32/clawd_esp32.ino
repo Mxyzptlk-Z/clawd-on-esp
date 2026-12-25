@@ -201,6 +201,12 @@ unsigned long wifiRestartAtMs = 0;
 String wifiControlLine;
 
 struct CrabRect;
+struct FallbackDrawRect {
+  uint16_t x;
+  uint16_t y;
+  uint16_t width;
+  uint16_t height;
+};
 
 // Wire types 1/2 remain compatible with the original sender. Type 3 is a
 // sparse delta with a little-endian byte count followed by raw DEFLATE.
@@ -281,9 +287,9 @@ unsigned long orientationLastPollMs = 0;
 // Key3 / GPIO18 interaction. The key is active-low and intentionally keeps
 // BOOT and PWR untouched. Single, double and long presses work both offline
 // and through the desktop mirror.
-static const unsigned long USER_KEY_DEBOUNCE_MS = 35UL;
+static const unsigned long USER_KEY_DEBOUNCE_MS = 20UL;
 static const unsigned long USER_KEY_LONG_PRESS_MS = 700UL;
-static const unsigned long USER_KEY_DOUBLE_CLICK_MS = 360UL;
+static const unsigned long USER_KEY_DOUBLE_CLICK_MS = 240UL;
 bool userKeyRawPressed = false;
 bool userKeyStablePressed = false;
 bool userKeyLongActive = false;
@@ -291,6 +297,7 @@ bool userKeyClickPending = false;
 unsigned long userKeyLastRawChangeMs = 0;
 unsigned long userKeyDownMs = 0;
 unsigned long userKeyClickReleasedMs = 0;
+bool userKeyShortReactionStarted = false;
 String localButtonReactionFile;
 unsigned long localButtonReactionUntilMs = 0;
 
@@ -555,18 +562,33 @@ static void serviceUserButton() {
       userKeyLongActive = false;
       sendButtonEvent("long-end", "drag");
       if (!frameMirrorActive) resetAnimationForVisual();
-    } else if (userKeyClickPending && now - userKeyClickReleasedMs <= USER_KEY_DOUBLE_CLICK_MS) {
+    } else if (userKeyClickPending
+               && now - userKeyClickReleasedMs <= USER_KEY_DOUBLE_CLICK_MS) {
       userKeyClickPending = false;
+      userKeyShortReactionStarted = false;
       triggerButtonAction("double", "jump");
     } else {
       userKeyClickPending = true;
       userKeyClickReleasedMs = now;
+      userKeyShortReactionStarted = false;
+
+      // Offline fallback should react as soon as the key is released. The
+      // short double-click window remains only for upgrading a second press
+      // to the stronger double reaction.
+      if (!frameMirrorActive) {
+        const uint32_t choice = esp_random() % 3U;
+        const char *variant = choice == 0 ? "left" : (choice == 1 ? "right" : "annoyed");
+        userKeyShortReactionStarted = true;
+        triggerButtonAction("short", variant);
+      }
     }
   }
 
   if (userKeyStablePressed && !userKeyLongActive
       && now - userKeyDownMs >= USER_KEY_LONG_PRESS_MS) {
     userKeyLongActive = true;
+    userKeyClickPending = false;
+    userKeyShortReactionStarted = false;
     sendButtonEvent("long-start", "drag");
     if (!frameMirrorActive) {
       localButtonReactionFile = "";
@@ -578,8 +600,11 @@ static void serviceUserButton() {
   if (userKeyClickPending && !userKeyStablePressed
       && now - userKeyClickReleasedMs > USER_KEY_DOUBLE_CLICK_MS) {
     userKeyClickPending = false;
-    const uint32_t choice = esp_random() % 3U;
-    triggerButtonAction("short", choice == 0 ? "left" : (choice == 1 ? "right" : "annoyed"));
+    if (!userKeyShortReactionStarted) {
+      const uint32_t choice = esp_random() % 3U;
+      triggerButtonAction("short", choice == 0 ? "left" : (choice == 1 ? "right" : "annoyed"));
+    }
+    userKeyShortReactionStarted = false;
   }
 }
 
@@ -855,7 +880,7 @@ struct CrabRect {
 // ------------------------------------------------------------
 // 原版 Clawd GIF 播放器
 // GIF 资源来自 clawd-on-desk/assets/gif，存放在 ESP32 SPIFFS。
-// 播放器保留原版 302x300 画布和 70 ms 帧时序，再用最近邻缩放到 480x480。
+// 播放器保留原版 302x300 画布和 GIF 帧时序，再用最近邻缩放到 480x480。
 // ------------------------------------------------------------
 struct GifPlayer {
   char path[96] = {0};
@@ -1010,6 +1035,31 @@ static void drawEyeOverlayIfNeeded() {
   canvas->fillRect(baseX + (int)(6.0f * LCD_WIDTH / 45.0f) + dx, y, eyeW, eyeHDraw, C_BLACK);
 }
 
+static FallbackDrawRect fallbackDrawRectFor(const char *path) {
+  if (!path) return {0, 0, LCD_WIDTH, LCD_HEIGHT};
+  // The left/right reactions can place a question mark near the outer edge.
+  // Keep their full visible height, while the centered reactions can use a
+  // much smaller update window to reduce QSPI traffic.
+  if (strstr(path, "clawd-react-left.gif") || strstr(path, "clawd-react-right.gif")) {
+    return {0, 0, LCD_WIDTH, 410};
+  }
+  if (strstr(path, "clawd-react-double-jump.gif")) {
+    return {64, 0, 352, 370};
+  }
+  if (strstr(path, "clawd-react-annoyed.gif")) {
+    return {80, 20, 320, 350};
+  }
+  if (strstr(path, "clawd-react-drag.gif")) {
+    return {64, 160, 352, 210};
+  }
+  // Core presence GIFs can place bubbles and accessories close to either
+  // edge. Keep the full width and visible height so local rendering never
+  // clips a valid asset.
+  return {0, 0, LCD_WIDTH, 410};
+}
+
+static FallbackDrawRect activeFallbackDrawRect = {0, 0, LCD_WIDTH, LCD_HEIGHT};
+
 static void drawGifFrameToCanvas() {
   if (!gifPlayer.ready || !gifPlayer.gif || !gifPlayer.gif->canvas) return;
   uint16_t *fb = canvas->getFramebuffer();
@@ -1019,13 +1069,22 @@ static void drawGifFrameToCanvas() {
   const uint32_t srcW = gifPlayer.width;
   const uint32_t srcH = gifPlayer.height;
   const uint8_t *src = gifPlayer.gif->canvas;
+  activeFallbackDrawRect = fallbackDrawRectFor(gifPlayer.path);
+  if (activeFallbackDrawRect.x + activeFallbackDrawRect.width > LCD_WIDTH) {
+    activeFallbackDrawRect.width = LCD_WIDTH - activeFallbackDrawRect.x;
+  }
+  if (activeFallbackDrawRect.y + activeFallbackDrawRect.height > LCD_HEIGHT) {
+    activeFallbackDrawRect.height = LCD_HEIGHT - activeFallbackDrawRect.y;
+  }
+
+  // Only touch the envelope occupied by the fallback pet. The full canvas is
+  // cleared once when a state changes, then this local rectangle is reused on
+  // every animation frame.
+  canvas->fillRect(activeFallbackDrawRect.x, activeFallbackDrawRect.y,
+                   activeFallbackDrawRect.width, activeFallbackDrawRect.height, C_BLACK);
 
   // Keep the offline GIF at the same visual scale as the desktop mirror.
-  // The desktop theme renders its 45x45 SVG viewBox at 130.5% of the pet
-  // window, then the mirror resizes that window to 480x480. The bundled GIFs
-  // are the same viewBox rasterized into an approximately 300x300 canvas.
-  // Use fixed-point stepping so this larger fallback render does not add a
-  // floating-point division for every output pixel.
+  // Fixed-point stepping avoids a floating-point division for every pixel.
   const int32_t gifScaleNumerator = 131;
   const int32_t gifScaleDenominator = 100;
   const int32_t sourceAnchorX = (int32_t)srcW / 2;
@@ -1036,21 +1095,21 @@ static void drawGifFrameToCanvas() {
   const int64_t yDenominator = (int64_t)outH * gifScaleNumerator;
   const int64_t xStepFixed = (((int64_t)srcW * gifScaleDenominator) << 16) / xDenominator;
   const int64_t yStepFixed = (((int64_t)srcH * gifScaleDenominator) << 16) / yDenominator;
-  int64_t sourceYFixed = ((int64_t)sourceVisibleBottomY << 16)
-    + (int64_t)(0 - targetVisibleBottomY) * yStepFixed;
+  const int64_t firstSourceYFixed = ((int64_t)sourceVisibleBottomY << 16)
+    + ((int64_t)0 - targetVisibleBottomY) * yStepFixed;
 
-  for (uint32_t y = 0; y < outH; y++) {
-    const int32_t sy = (int32_t)(sourceYFixed >> 16);
-    uint16_t *dst = fb + y * outW;
+  for (uint32_t y = activeFallbackDrawRect.y;
+       y < activeFallbackDrawRect.y + activeFallbackDrawRect.height; y++) {
+    const int32_t sy = (int32_t)((firstSourceYFixed + (int64_t)y * yStepFixed) >> 16);
+    uint16_t *dst = fb + y * outW + activeFallbackDrawRect.x;
     if (sy < 0 || sy >= (int32_t)srcH) {
-      for (uint32_t x = 0; x < outW; x++) dst[x] = C_BLACK;
-      sourceYFixed += yStepFixed;
+      for (uint32_t x = 0; x < activeFallbackDrawRect.width; x++) dst[x] = C_BLACK;
       continue;
     }
     const uint8_t *row = src + (uint32_t)sy * srcW * 3;
     int64_t sourceXFixed = ((int64_t)sourceAnchorX << 16)
-      + (int64_t)(0 - targetAnchorX) * xStepFixed;
-    for (uint32_t x = 0; x < outW; x++) {
+      + ((int64_t)activeFallbackDrawRect.x - targetAnchorX) * xStepFixed;
+    for (uint32_t x = 0; x < activeFallbackDrawRect.width; x++) {
       const int32_t sx = (int32_t)(sourceXFixed >> 16);
       if (sx < 0 || sx >= (int32_t)srcW) {
         dst[x] = C_BLACK;
@@ -1060,7 +1119,6 @@ static void drawGifFrameToCanvas() {
       }
       sourceXFixed += xStepFixed;
     }
-    sourceYFixed += yStepFixed;
   }
   drawEyeOverlayIfNeeded();
 }
@@ -2268,6 +2326,9 @@ static void resetAnimationForVisual() {
   stateStartMs = millis();
   animFrame = 0;
   lastFrameMs = 0;
+  // A state transition may shrink the next dirty rectangle. Clear the whole
+  // logical canvas once so pixels from the previous reaction cannot remain.
+  canvas->fillScreen(C_BLACK);
   const char *path = wantedGifPath();
   if (!frameMirrorActive && path && loadGifPlayer(path)) {
     drawGifFrameToCanvas();
@@ -2775,7 +2836,11 @@ void loop() {
     if (frameDelay < 10) frameDelay = 10;
   }
   if (now - lastFrameMs >= frameDelay) {
-    lastFrameMs = now;
+    const unsigned long elapsed = now - lastFrameMs;
+    // Keep the animation clock independent of render and QSPI flush time.
+    // If the board was briefly busy, discard excessive backlog instead of
+    // producing a visible pause followed by a burst of catch-up frames.
+    lastFrameMs = elapsed > frameDelay * 3UL ? now : lastFrameMs + frameDelay;
     animFrame++;
     const char *wanted = wantedGifPath();
     if (wanted && (!gifPlayer.ready || strcmp(gifPlayer.path, wanted) != 0)) {
@@ -2792,7 +2857,12 @@ void loop() {
     } else {
       renderState(currentState, animFrame);
     }
-    flushCanvasFast();
+    if (gifPlayer.ready && gifPlayer.gif && wanted) {
+      flushCanvasRect(activeFallbackDrawRect.x, activeFallbackDrawRect.y,
+                      activeFallbackDrawRect.width, activeFallbackDrawRect.height);
+    } else {
+      flushCanvasFast();
+    }
   }
 
   yield();
