@@ -1010,6 +1010,11 @@ static const char *wantedGifPath() {
 static void drawEyeOverlayIfNeeded() {
   if (selectedVisualFile.length() == 0) return;
   if (!selectedVisualFile.endsWith("clawd-idle-follow.svg")) return;
+  // Reactions can temporarily replace the selected idle file. Never paint
+  // the idle eye mask over a reaction frame, since that leaves a coral block
+  // or ring at the old eye location.
+  if (!gifPlayer.ready || strcmp(gifPlayer.path, "/clawd-idle-follow.gif") != 0) return;
+  if (localButtonReactionFile.length() > 0 || touchDragActive || userKeyLongActive) return;
 
   // Idle-follow is sampled with the eyes centered. Cover the two source eye
   // cells, then redraw them with the desktop-provided pointer offset.
@@ -2326,6 +2331,9 @@ static void resetAnimationForVisual() {
   stateStartMs = millis();
   animFrame = 0;
   lastFrameMs = 0;
+  // Host-rendered frames own the canvas while the mirror is active. Keep its
+  // delta-frame base intact when a state packet arrives.
+  if (frameMirrorActive) return;
   // A state transition may shrink the next dirty rectangle. Clear the whole
   // logical canvas once so pixels from the previous reaction cannot remain.
   canvas->fillScreen(C_BLACK);
@@ -2829,6 +2837,7 @@ void loop() {
   if (frameMirrorActive && now - lastMirrorFrameMs >= 1500UL) {
     frameMirrorActive = false;
     frameBaseSource = FRAME_INPUT_NONE;
+    resetAnimationForVisual();
   }
   uint32_t frameDelay = 100;
   if (gifPlayer.ready && gifPlayer.gif && wantedGifPath()) {

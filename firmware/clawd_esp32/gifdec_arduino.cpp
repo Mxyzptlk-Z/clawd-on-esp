@@ -530,10 +530,14 @@ dispose(gd_GIF *gif)
     uint8_t *bgcolor;
     switch (gif->gce.disposal) {
     case 2: { /* Restore to background color. */
-        bgcolor = &gif->palette->colors[gif->bgindex*3];
+        // The logical screen background index belongs to the global color
+        // table.  A frame may install a local palette, but using that local
+        // table here turns index 0 into an unrelated foreground color when
+        // disposal=2 is used.
+        bgcolor = &gif->gct.colors[gif->bgindex*3];
 
         uint8_t opa = 0xff;
-        if(gif->gce.transparency) opa = 0x00;
+        if(gif->gce.transparency && gif->bgindex == gif->gce.tindex) opa = 0x00;
 
         i = gif->fy * gif->width + gif->fx;
         for (j = 0; j < gif->fh; j++) {
