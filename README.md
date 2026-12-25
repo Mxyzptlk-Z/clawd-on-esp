@@ -99,6 +99,21 @@ The HTTP page also provides an OTA update form. From the repository, update the 
 
 The OTA page uses the default credentials `admin` / `clawd-ota`. Change these constants in the firmware before distributing a public build.
 
+## Automatic orientation
+
+The firmware reads the board's QMI8658 accelerometer on the shared I2C bus and
+automatically selects 0, 90, 180, or 270 degree display orientation after the
+new direction remains stable for about 350 ms. The logical framebuffer stays in
+the same coordinate system, so local GIF playback and USB/WLAN host mirroring
+continue to use the same animation data. The firmware rotates the physical
+flush output and maps touch coordinates back into the logical canvas. A complete
+physical frame is flushed when the orientation changes to prevent stale pixels.
+
+Orientation sensing is implemented directly in the firmware and does not add a
+factory-source dependency. If the board is held flat, the accelerometer cannot
+determine a meaningful screen-up direction, so the last stable orientation is
+kept.
+
 ## Touch feedback
 
 The firmware reads the board's CST9220 touch controller and recognizes a long press on the pet after about 300 ms. While the finger remains down, the board shows the drag reaction and sends drag-start, drag-move, and drag-end events through the active mirror link. USB and WLAN mirror sessions are supported.

@@ -257,6 +257,27 @@ int16_t touchDragDirectionX = 0;
 unsigned long touchDownMs = 0;
 unsigned long touchLastPollMs = 0;
 
+// QMI8658 orientation sensing. The sensor shares the touch controller I2C
+// bus at 0x6B. The canvas remains in the host's logical orientation, while
+// the flush layer rotates pixels for the physical panel.
+static const uint8_t QMI8658_I2C_ADDRESS = 0x6B;
+static const uint8_t QMI8658_REG_WHOAMI = 0x00;
+static const uint8_t QMI8658_REG_CTRL1 = 0x02;
+static const uint8_t QMI8658_REG_CTRL2 = 0x03;
+static const uint8_t QMI8658_REG_CTRL5 = 0x06;
+static const uint8_t QMI8658_REG_CTRL7 = 0x08;
+static const uint8_t QMI8658_REG_AX_L = 0x35;
+static const uint8_t QMI8658_WHOAMI = 0x05;
+static const unsigned long ORIENTATION_POLL_INTERVAL_MS = 80UL;
+static const unsigned long ORIENTATION_STABLE_MS = 350UL;
+static const float ORIENTATION_THRESHOLD_G = 0.75f;
+
+bool qmiOnline = false;
+uint8_t displayRotation = 0;
+int8_t orientationCandidate = -1;
+unsigned long orientationCandidateSinceMs = 0;
+unsigned long orientationLastPollMs = 0;
+
 // Key3 / GPIO18 interaction. The key is active-low and intentionally keeps
 // BOOT and PWR untouched. Single, double and long presses work both offline
 // and through the desktop mirror.
@@ -275,6 +296,112 @@ unsigned long localButtonReactionUntilMs = 0;
 
 static void IRAM_ATTR onTouchInterrupt() {
   touchInterruptPending = true;
+}
+
+static bool qmiReadBytes(uint8_t reg, uint8_t *buffer, size_t length) {
+  if (!buffer || length == 0) return false;
+  Wire.beginTransmission(QMI8658_I2C_ADDRESS);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  const size_t received = Wire.requestFrom((int)QMI8658_I2C_ADDRESS, (int)length, (int)true);
+  if (received != length) {
+    while (Wire.available()) (void)Wire.read();
+    return false;
+  }
+  for (size_t i = 0; i < length; i++) buffer[i] = Wire.read();
+  return true;
+}
+
+static bool qmiReadRegister(uint8_t reg, uint8_t *value) {
+  return value && qmiReadBytes(reg, value, 1);
+}
+
+static bool qmiWriteRegister(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(QMI8658_I2C_ADDRESS);
+  Wire.write(reg);
+  Wire.write(value);
+  return Wire.endTransmission() == 0;
+}
+
+static bool beginQmi8658() {
+  uint8_t whoami = 0;
+  if (!qmiReadRegister(QMI8658_REG_WHOAMI, &whoami) || whoami != QMI8658_WHOAMI) {
+    return false;
+  }
+
+  // Enable register auto-increment, select the 4G range and 125 Hz output
+  // rate, enable the accelerometer and leave the gyroscope disabled.
+  uint8_t ctrl1 = 0;
+  if (!qmiReadRegister(QMI8658_REG_CTRL1, &ctrl1)
+      || !qmiWriteRegister(QMI8658_REG_CTRL1, (uint8_t)(ctrl1 | 0x40))) return false;
+  if (!qmiWriteRegister(QMI8658_REG_CTRL2, 0x16)) return false;
+  uint8_t ctrl5 = 0;
+  if (!qmiReadRegister(QMI8658_REG_CTRL5, &ctrl5)
+      || !qmiWriteRegister(QMI8658_REG_CTRL5, (uint8_t)(ctrl5 | 0x01))) return false;
+  uint8_t ctrl7 = 0;
+  if (!qmiReadRegister(QMI8658_REG_CTRL7, &ctrl7)
+      || !qmiWriteRegister(QMI8658_REG_CTRL7, (uint8_t)(ctrl7 | 0x01))) return false;
+  delay(10);
+  return true;
+}
+
+static int8_t orientationFromAcceleration(float ax, float ay) {
+  const float absX = fabsf(ax);
+  const float absY = fabsf(ay);
+  if (absX < ORIENTATION_THRESHOLD_G && absY < ORIENTATION_THRESHOLD_G) return -1;
+  if (absX >= absY && absX >= ORIENTATION_THRESHOLD_G) {
+    // Match the Waveshare LVGL orientation mapping.
+    return ax < 0.0f ? 1 : 3;
+  }
+  if (absY >= ORIENTATION_THRESHOLD_G) return ay < 0.0f ? 2 : 0;
+  return -1;
+}
+
+static void mapPhysicalToLogical(int16_t *x, int16_t *y) {
+  if (!x || !y) return;
+  const int16_t px = *x;
+  const int16_t py = *y;
+  switch (displayRotation & 3U) {
+    case 1: *x = py; *y = LCD_HEIGHT - 1 - px; break;
+    case 2: *x = LCD_WIDTH - 1 - px; *y = LCD_HEIGHT - 1 - py; break;
+    case 3: *x = LCD_WIDTH - 1 - py; *y = px; break;
+    default: break;
+  }
+  *x = constrain(*x, 0, LCD_WIDTH - 1);
+  *y = constrain(*y, 0, LCD_HEIGHT - 1);
+}
+
+static void serviceOrientation() {
+  if (!qmiOnline) return;
+  const unsigned long now = millis();
+  if (now - orientationLastPollMs < ORIENTATION_POLL_INTERVAL_MS) return;
+  orientationLastPollMs = now;
+
+  uint8_t raw[6] = {0};
+  if (!qmiReadBytes(QMI8658_REG_AX_L, raw, sizeof(raw))) return;
+  const int16_t rawX = (int16_t)((uint16_t)raw[0] | ((uint16_t)raw[1] << 8));
+  const int16_t rawY = (int16_t)((uint16_t)raw[2] | ((uint16_t)raw[3] << 8));
+  const float ax = (float)rawX * 4.0f / 32768.0f;
+  const float ay = (float)rawY * 4.0f / 32768.0f;
+  const int8_t next = orientationFromAcceleration(ax, ay);
+  if (next < 0 || next == (int8_t)displayRotation) {
+    orientationCandidate = -1;
+    return;
+  }
+  if (orientationCandidate != next) {
+    orientationCandidate = next;
+    orientationCandidateSinceMs = now;
+    return;
+  }
+  if (now - orientationCandidateSinceMs < ORIENTATION_STABLE_MS) return;
+
+  displayRotation = (uint8_t)next;
+  orientationCandidate = -1;
+  mirrorUsb.printf("[orientation] rotation=%u ax=%.2f ay=%.2f\n",
+                   (unsigned)displayRotation, ax, ay);
+  // The logical framebuffer is unchanged. Reproject it immediately, and let
+  // subsequent delta frames use the same transform in flushCanvasRect().
+  flushCanvasFast();
 }
 
 static bool readCst9220Point(int16_t *x, int16_t *y) {
@@ -320,6 +447,9 @@ static bool readCst9220Point(int16_t *x, int16_t *y) {
   *y = rawX;
   *x = constrain(*x, 0, LCD_WIDTH - 1);
   *y = constrain(*y, 0, LCD_HEIGHT - 1);
+  // Touch reports are in physical panel coordinates. Convert them back to
+  // the logical canvas coordinates used by hit testing and the desktop host.
+  mapPhysicalToLogical(x, y);
   return true;
 }
 
@@ -1777,8 +1907,15 @@ void drawPixelSparkle(int cx, int cy, int r, uint16_t color) {
 void flushCanvasFast() {
   uint16_t *fb = canvas->getFramebuffer();
   if (!fb) return;
-  gfx->writeAddrWindow(0, 0, LCD_WIDTH, LCD_HEIGHT);
-  bus->writePixels(fb, (uint32_t)LCD_WIDTH * LCD_HEIGHT);
+  if ((displayRotation & 3U) == 0) {
+    gfx->writeAddrWindow(0, 0, LCD_WIDTH, LCD_HEIGHT);
+    bus->writePixels(fb, (uint32_t)LCD_WIDTH * LCD_HEIGHT);
+    return;
+  }
+  // Reuse the rectangle path for a full-frame software rotation. The canvas
+  // stays in logical coordinates, which keeps host deltas and local rendering
+  // identical across all orientations.
+  flushCanvasRect(0, 0, LCD_WIDTH, LCD_HEIGHT);
 }
 
 // Host-rendered delta frames only change a subset of pixels in the packet
@@ -1817,12 +1954,42 @@ static void flushFrameDirtySpans() {
   }
 }
 
-static void flushCanvasRect(uint16_t x, uint16_t y, uint16_t width, uint16_t height) {
+static void flushCanvasRect(uint16_t logicalX, uint16_t logicalY,
+                            uint16_t logicalWidth, uint16_t logicalHeight) {
   uint16_t *fb = canvas->getFramebuffer();
-  if (!fb || width == 0 || height == 0) return;
-  if (x >= LCD_WIDTH || y >= LCD_HEIGHT) return;
-  if (width > LCD_WIDTH - x) width = LCD_WIDTH - x;
-  if (height > LCD_HEIGHT - y) height = LCD_HEIGHT - y;
+  if (!fb || logicalWidth == 0 || logicalHeight == 0) return;
+  if (logicalX >= LCD_WIDTH || logicalY >= LCD_HEIGHT) return;
+  if (logicalWidth > LCD_WIDTH - logicalX) logicalWidth = LCD_WIDTH - logicalX;
+  if (logicalHeight > LCD_HEIGHT - logicalY) logicalHeight = LCD_HEIGHT - logicalY;
+
+  // Map a logical source rectangle to the physical panel. For 90-degree
+  // rotations, the rectangle dimensions swap.
+  uint16_t x = logicalX;
+  uint16_t y = logicalY;
+  uint16_t width = logicalWidth;
+  uint16_t height = logicalHeight;
+  switch (displayRotation & 3U) {
+    case 1:
+      x = LCD_WIDTH - logicalY - logicalHeight;
+      y = logicalX;
+      width = logicalHeight;
+      height = logicalWidth;
+      break;
+    case 2:
+      x = LCD_WIDTH - logicalX - logicalWidth;
+      y = LCD_HEIGHT - logicalY - logicalHeight;
+      width = logicalWidth;
+      height = logicalHeight;
+      break;
+    case 3:
+      x = logicalY;
+      y = LCD_HEIGHT - logicalX - logicalWidth;
+      width = logicalHeight;
+      height = logicalWidth;
+      break;
+    default:
+      break;
+  }
 
   // CO5300 requires the address window to start on an even coordinate and end
   // on an odd coordinate. The Waveshare LVGL driver applies the same rounding
@@ -1846,21 +2013,59 @@ static void flushCanvasRect(uint16_t x, uint16_t y, uint16_t width, uint16_t hei
       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   }
   if (frameRectFlushBuffer) {
-    for (uint16_t row = 0; row < height; row++) {
-      memcpy(frameRectFlushBuffer + (size_t)row * width,
-        fb + (uint32_t)(y + row) * LCD_WIDTH + x,
-        (size_t)width * sizeof(uint16_t));
+    if ((displayRotation & 3U) == 0) {
+      for (uint16_t row = 0; row < height; row++) {
+        memcpy(frameRectFlushBuffer + (size_t)row * width,
+          fb + (uint32_t)(y + row) * LCD_WIDTH + x,
+          (size_t)width * sizeof(uint16_t));
+      }
+    } else {
+      // The aligned physical window may include one extra row or column.
+      // Reproject every output pixel from the logical canvas so those pixels
+      // are always correct and never inherit stale data.
+      for (uint16_t row = 0; row < height; row++) {
+        for (uint16_t col = 0; col < width; col++) {
+          const int16_t px = x + col;
+          const int16_t py = y + row;
+          int16_t lx = px;
+          int16_t ly = py;
+          switch (displayRotation & 3U) {
+            case 1: lx = py; ly = LCD_HEIGHT - 1 - px; break;
+            case 2: lx = LCD_WIDTH - 1 - px; ly = LCD_HEIGHT - 1 - py; break;
+            case 3: lx = LCD_WIDTH - 1 - py; ly = px; break;
+            default: break;
+          }
+          frameRectFlushBuffer[(size_t)row * width + col] =
+            (lx >= 0 && lx < LCD_WIDTH && ly >= 0 && ly < LCD_HEIGHT)
+              ? fb[(size_t)ly * LCD_WIDTH + lx] : C_BLACK;
+        }
+      }
     }
     gfx->writeAddrWindow(x, y, width, height);
     bus->writePixels(frameRectFlushBuffer, pixels);
     return;
   }
 
-  // Fallback for boards without enough PSRAM. Keep the aligned window and
-  // stream one framebuffer row at a time from the original canvas.
-  gfx->writeAddrWindow(x, y, width, height);
+  // Fallback for boards without enough PSRAM. Rotation still works by
+  // allocating a small temporary row-sized buffer.
+  static uint16_t fallbackRow[LCD_WIDTH];
   for (uint16_t row = 0; row < height; row++) {
-    bus->writePixels(fb + (uint32_t)(y + row) * LCD_WIDTH + x, width);
+    for (uint16_t col = 0; col < width; col++) {
+      const int16_t px = x + col;
+      const int16_t py = y + row;
+      int16_t lx = px;
+      int16_t ly = py;
+      switch (displayRotation & 3U) {
+        case 1: lx = py; ly = LCD_HEIGHT - 1 - px; break;
+        case 2: lx = LCD_WIDTH - 1 - px; ly = LCD_HEIGHT - 1 - py; break;
+        case 3: lx = LCD_WIDTH - 1 - py; ly = px; break;
+        default: break;
+      }
+      fallbackRow[col] = (lx >= 0 && lx < LCD_WIDTH && ly >= 0 && ly < LCD_HEIGHT)
+        ? fb[(size_t)ly * LCD_WIDTH + lx] : C_BLACK;
+    }
+    gfx->writeAddrWindow(x, y + row, width, 1);
+    bus->writePixels(fallbackRow, width);
   }
 }
 
@@ -2482,6 +2687,7 @@ void setup() {
   pinMode(TP_INT, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(TP_INT), onTouchInterrupt, FALLING);
   touchOnline = touchControllerPresent();
+  qmiOnline = beginQmi8658();
   pinMode(USER_KEY_PIN, INPUT_PULLUP);
   userKeyRawPressed = digitalRead(USER_KEY_PIN) == LOW;
   userKeyStablePressed = userKeyRawPressed;
@@ -2492,6 +2698,7 @@ void setup() {
   mirrorUsb.printf("PSRAM size: %d bytes\n", ESP.getPsramSize());
   mirrorUsb.printf("Free PSRAM: %d bytes\n", ESP.getFreePsram());
   mirrorUsb.printf("Touch CST9220: %s\n", touchOnline ? "online" : "not detected");
+  mirrorUsb.printf("Orientation QMI8658: %s\n", qmiOnline ? "online" : "not detected");
   mirrorUsb.printf("User button Key3 GPIO%d: ready\n", USER_KEY_PIN);
 
   if (!gfx->begin()) {
@@ -2528,6 +2735,7 @@ void setup() {
 
 void loop() {
   handleSerialInput();
+  serviceOrientation();
   serviceTouch();
   serviceUserButton();
   if (localButtonReactionFile.length() > 0 && !userKeyLongActive
