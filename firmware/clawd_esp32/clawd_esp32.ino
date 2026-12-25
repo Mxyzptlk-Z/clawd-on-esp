@@ -350,8 +350,9 @@ static int8_t orientationFromAcceleration(float ax, float ay) {
   const float absY = fabsf(ay);
   if (absX < ORIENTATION_THRESHOLD_G && absY < ORIENTATION_THRESHOLD_G) return -1;
   if (absX >= absY && absX >= ORIENTATION_THRESHOLD_G) {
-    // Match the Waveshare LVGL orientation mapping.
-    return ax < 0.0f ? 1 : 3;
+    // The QMI8658 X axis is opposite to the panel rotation convention on this board.
+    // Swap the two landscape orientations so the physical display follows the board.
+    return ax < 0.0f ? 3 : 1;
   }
   if (absY >= ORIENTATION_THRESHOLD_G) return ay < 0.0f ? 2 : 0;
   return -1;
