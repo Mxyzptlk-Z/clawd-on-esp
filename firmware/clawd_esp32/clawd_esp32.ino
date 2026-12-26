@@ -72,8 +72,8 @@ Arduino_Canvas *canvas = new Arduino_Canvas(LCD_WIDTH, LCD_HEIGHT, gfx);
 #define C_GREEN     0x07E0
 #define C_GREY      0x8410
 #define C_LGREY     0xC618
-// Clawd 螃蟹身体色 #DE886D 的 RGB565 值
-#define C_CRAB      0xDC4D
+// Clawd fallback 螃蟹身体色，灰粉色 #D08B71 的 RGB565 近似值
+#define C_CRAB      0xD44E
 // 地面阴影（半透明黑 → 用深灰近似）
 #define C_SHADOW    0x2104
 // 附加元素颜色（复刻 SVG 配色，精确 RGB565）
@@ -207,6 +207,32 @@ struct FallbackDrawRect {
   uint16_t width;
   uint16_t height;
 };
+struct FallbackSourceRect {
+  uint16_t x;
+  uint16_t y;
+  uint16_t width;
+  uint16_t height;
+};
+enum TouchReadResult : uint8_t {
+  TOUCH_READ_ACTIVE,
+  TOUCH_READ_RELEASE,
+  TOUCH_READ_RETRY
+};
+
+struct GifPlayer {
+  char path[96] = {0};
+  uint8_t *data = nullptr;
+  size_t dataSize = 0;
+  gd_GIF *gif = nullptr;
+  uint16_t width = 0;
+  uint16_t height = 0;
+  bool ready = false;
+  bool fullRedraw = true;
+  bool backgroundKeyValid = false;
+  uint16_t backgroundKey = C_BLACK;
+};
+static GifPlayer gifPlayer;
+static FallbackDrawRect activeFallbackDrawRect = {0, 0, LCD_WIDTH, LCD_HEIGHT};
 
 // Wire types 1/2 remain compatible with the original sender. Type 3 is a
 // sparse delta with a little-endian byte count followed by raw DEFLATE.
@@ -247,7 +273,7 @@ static const uint8_t CST9220_I2C_ADDRESS = 0x5A;
 static const uint16_t CST9220_TOUCH_REGISTER = 0xD000;
 static const uint8_t CST9220_TOUCH_ACK = 0xAB;
 static const uint8_t CST9220_MAX_POINTS = 2;
-static const unsigned long TOUCH_POLL_INTERVAL_MS = 12UL;
+static const unsigned long TOUCH_POLL_INTERVAL_MS = 8UL;
 static const unsigned long TOUCH_LONG_PRESS_MS = 300UL;
 static const int16_t TOUCH_MOVE_THRESHOLD = 4;
 static const int16_t TOUCH_HIT_PADDING_X = 30;
@@ -262,6 +288,7 @@ int16_t touchLastX = 0, touchLastY = 0;
 int16_t touchDragDirectionX = 0;
 unsigned long touchDownMs = 0;
 unsigned long touchLastPollMs = 0;
+unsigned long touchLastValidMs = 0;
 
 // QMI8658 orientation sensing. The sensor shares the touch controller I2C
 // bus at 0x6B. The canvas remains in the host's logical orientation, while
@@ -412,38 +439,43 @@ static void serviceOrientation() {
   flushCanvasFast();
 }
 
-static bool readCst9220Point(int16_t *x, int16_t *y) {
-  if (!x || !y) return false;
+static TouchReadResult readCst9220Point(int16_t *x, int16_t *y) {
+  if (!x || !y) return TOUCH_READ_RETRY;
 
   Wire.beginTransmission(CST9220_I2C_ADDRESS);
   Wire.write((uint8_t)(CST9220_TOUCH_REGISTER >> 8));
   Wire.write((uint8_t)(CST9220_TOUCH_REGISTER & 0xff));
-  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.endTransmission(false) != 0) return TOUCH_READ_RETRY;
 
   uint8_t report[CST9220_MAX_POINTS * 5 + 5] = {0};
   const size_t requested = sizeof(report);
   const size_t received = Wire.requestFrom((int)CST9220_I2C_ADDRESS, (int)requested, (int)true);
-  for (size_t i = received; i < requested && Wire.available(); i++) (void)Wire.read();
-  if (received < requested) {
-    while (Wire.available()) (void)Wire.read();
-    return false;
-  }
-  for (size_t i = 0; i < requested; i++) report[i] = Wire.read();
+  for (size_t i = 0; i < received && i < requested; i++) report[i] = Wire.read();
+  while (Wire.available()) (void)Wire.read();
+  if (received < requested) return TOUCH_READ_RETRY;
 
-  // Acknowledge the controller report even when it contains no finger.
+  // CST9220 uses a read/ack transaction. Send the ACK before interpreting the
+  // report so a transient malformed frame cannot block the next interrupt.
   Wire.beginTransmission(CST9220_I2C_ADDRESS);
   Wire.write((uint8_t)(CST9220_TOUCH_REGISTER >> 8));
   Wire.write((uint8_t)(CST9220_TOUCH_REGISTER & 0xff));
   Wire.write(CST9220_TOUCH_ACK);
-  Wire.endTransmission();
+  const bool acknowledged = Wire.endTransmission() == 0;
+  if (!acknowledged) return TOUCH_READ_RETRY;
 
-  if (report[6] != CST9220_TOUCH_ACK) return false;
+  // The controller can publish an empty or incomplete report while the finger
+  // is still down. Preserve the current contact in that case. Treating it as
+  // release is what made short gaps lose long-press feedback.
+  if (report[0] == 0xAB || report[0] == 0x00 || report[6] != CST9220_TOUCH_ACK) {
+    return TOUCH_READ_RETRY;
+  }
   const uint8_t count = report[5] & 0x7f;
-  if (count == 0 || count > CST9220_MAX_POINTS) return false;
+  if (count == 0) return TOUCH_READ_RELEASE;
+  if (count > CST9220_MAX_POINTS) return TOUCH_READ_RETRY;
 
   const uint8_t *point = report;
   const uint8_t event = point[0] & 0x0f;
-  if (event != 0x06) return false;
+  if (event != 0x06) return TOUCH_READ_RELEASE;
   *x = (int16_t)(((uint16_t)point[1] << 4) | (point[3] >> 4));
   *y = (int16_t)(((uint16_t)point[2] << 4) | (point[3] & 0x0f));
 
@@ -458,7 +490,7 @@ static bool readCst9220Point(int16_t *x, int16_t *y) {
   // Touch reports are in physical panel coordinates. Convert them back to
   // the logical canvas coordinates used by hit testing and the desktop host.
   mapPhysicalToLogical(x, y);
-  return true;
+  return TOUCH_READ_ACTIVE;
 }
 
 static bool touchControllerPresent() {
@@ -484,6 +516,18 @@ static bool touchInsidePet(int16_t x, int16_t y) {
       }
       return false;
     }
+  }
+  // Offline GIF playback does not update the legacy vector geometry. Use the
+  // most recent GIF dirty envelope first so a centered pet is hittable even
+  // before the vector fallback has ever rendered a frame.
+  if (gifPlayer.ready && gifPlayer.gif && wantedGifPath()) {
+    const int16_t left = max<int16_t>(0, activeFallbackDrawRect.x - TOUCH_HIT_PADDING_X);
+    const int16_t top = max<int16_t>(0, activeFallbackDrawRect.y - TOUCH_HIT_PADDING_Y);
+    const int16_t right = min<int16_t>(LCD_WIDTH - 1,
+      activeFallbackDrawRect.x + activeFallbackDrawRect.width + TOUCH_HIT_PADDING_X);
+    const int16_t bottom = min<int16_t>(LCD_HEIGHT - 1,
+      activeFallbackDrawRect.y + activeFallbackDrawRect.height + TOUCH_HIT_PADDING_Y);
+    return x >= left && x <= right && y >= top && y <= bottom;
   }
   const int16_t left = max<int16_t>(0, g_crabX - TOUCH_HIT_PADDING_X);
   const int16_t top = max<int16_t>(0, g_crabY - TOUCH_HIT_PADDING_Y);
@@ -629,7 +673,23 @@ static void serviceTouch() {
   touchLastPollMs = now;
 
   int16_t x = 0, y = 0;
-  const bool pressed = readCst9220Point(&x, &y);
+  const TouchReadResult sample = readCst9220Point(&x, &y);
+  if (sample == TOUCH_READ_RETRY) {
+    // Keep a contact alive through short controller/I2C gaps. A hard timeout
+    // still releases it so a disconnected panel cannot leave drag stuck on.
+    if (touchContact && now - touchLastValidMs > 180UL) {
+      const bool wasDragging = touchDragActive;
+      touchContact = false;
+      if (wasDragging) {
+        sendTouchEvent("drag-end", touchDirectionName(touchDragDirectionX), touchLastX, touchLastY);
+        setLocalTouchDrag(false);
+      }
+      touchDragDirectionX = 0;
+    }
+    return;
+  }
+  touchLastValidMs = now;
+  const bool pressed = sample == TOUCH_READ_ACTIVE;
   if (pressed) {
     if (!touchContact) {
       touchContact = true;
@@ -882,16 +942,6 @@ struct CrabRect {
 // GIF 资源来自 clawd-on-desk/assets/gif，存放在 ESP32 SPIFFS。
 // 播放器保留原版 302x300 画布和 GIF 帧时序，再用最近邻缩放到 480x480。
 // ------------------------------------------------------------
-struct GifPlayer {
-  char path[96] = {0};
-  uint8_t *data = nullptr;
-  size_t dataSize = 0;
-  gd_GIF *gif = nullptr;
-  uint16_t width = 0;
-  uint16_t height = 0;
-  bool ready = false;
-} gifPlayer;
-
 static void closeGifPlayer() {
   if (gifPlayer.gif) {
     gd_close_gif(gifPlayer.gif);
@@ -906,6 +956,9 @@ static void closeGifPlayer() {
   gifPlayer.width = 0;
   gifPlayer.height = 0;
   gifPlayer.ready = false;
+  gifPlayer.fullRedraw = true;
+  gifPlayer.backgroundKeyValid = false;
+  gifPlayer.backgroundKey = C_BLACK;
 }
 
 static bool loadGifPlayer(const char *path) {
@@ -943,11 +996,17 @@ static bool loadGifPlayer(const char *path) {
   gifPlayer.width = gif->width;
   gifPlayer.height = gif->height;
   gifPlayer.ready = true;
+  gifPlayer.fullRedraw = true;
   if (gd_get_frame(gif) <= 0) {
     closeGifPlayer();
     return false;
   }
   gd_render_frame(gif, gif->canvas);
+  const uint8_t *corner = gif->canvas;
+  if (corner[2]) {
+    gifPlayer.backgroundKeyValid = true;
+    gifPlayer.backgroundKey = (uint16_t)(corner[0] | ((uint16_t)corner[1] << 8));
+  }
   mirrorUsb.printf("[gif] loaded %s %ux%u, %u bytes\n", path, gif->width, gif->height, (unsigned)size);
   return true;
 }
@@ -1042,54 +1101,111 @@ static void drawEyeOverlayIfNeeded() {
 
 static FallbackDrawRect fallbackDrawRectFor(const char *path) {
   if (!path) return {0, 0, LCD_WIDTH, LCD_HEIGHT};
-  // The left/right reactions can place a question mark near the outer edge.
-  // Keep their full visible height, while the centered reactions can use a
-  // much smaller update window to reduce QSPI traffic.
-  if (strstr(path, "clawd-react-left.gif") || strstr(path, "clawd-react-right.gif")) {
-    return {0, 0, LCD_WIDTH, 410};
-  }
-  if (strstr(path, "clawd-react-double-jump.gif")) {
-    return {64, 0, 352, 370};
-  }
-  if (strstr(path, "clawd-react-annoyed.gif")) {
-    return {80, 20, 320, 350};
-  }
-  if (strstr(path, "clawd-react-drag.gif")) {
-    return {64, 160, 352, 210};
-  }
-  // Core presence GIFs can place bubbles and accessories close to either
-  // edge. Keep the full width and visible height so local rendering never
-  // clips a valid asset.
+  // The full redraw is used when entering a new GIF or after a loop wrap.
+  // It deliberately covers the complete visible fallback envelope so no
+  // pixels from the previous action can survive a transition.
   return {0, 0, LCD_WIDTH, 410};
 }
 
-static FallbackDrawRect activeFallbackDrawRect = {0, 0, LCD_WIDTH, LCD_HEIGHT};
+static FallbackDrawRect fallbackRectFromSource(const FallbackSourceRect &source,
+                                               uint16_t srcW, uint16_t srcH,
+                                               int64_t xStepFixed, int64_t yStepFixed,
+                                               int64_t firstSourceYFixed) {
+  const int32_t sourceAnchorX = (int32_t)srcW / 2;
+  const int32_t targetAnchorX = LCD_WIDTH / 2;
+  const int32_t sourceRight = min<int32_t>(srcW, (int32_t)source.x + source.width);
+  const int32_t sourceBottom = min<int32_t>(srcH, (int32_t)source.y + source.height);
+  const int64_t anchorFixed = (int64_t)sourceAnchorX << 16;
 
-static void drawGifFrameToCanvas() {
+  int32_t x0 = targetAnchorX + (int32_t)(((int64_t)source.x << 16) - anchorFixed) / xStepFixed;
+  int32_t x1 = targetAnchorX + (int32_t)(((int64_t)sourceRight << 16) - anchorFixed) / xStepFixed;
+  int32_t y0 = (int32_t)(((int64_t)source.y << 16) - firstSourceYFixed) / yStepFixed;
+  int32_t y1 = (int32_t)(((int64_t)sourceBottom << 16) - firstSourceYFixed) / yStepFixed;
+
+  // Nearest-neighbour edges can affect one extra output pixel. The margin
+  // also absorbs the even-coordinate address-window rounding used by CO5300.
+  x0 -= 2;
+  y0 -= 2;
+  x1 += 2;
+  y1 += 2;
+  x0 = max<int32_t>(0, min<int32_t>(LCD_WIDTH, x0));
+  y0 = max<int32_t>(0, min<int32_t>(LCD_HEIGHT, y0));
+  x1 = max<int32_t>(x0 + 1, min<int32_t>(LCD_WIDTH, x1));
+  y1 = max<int32_t>(y0 + 1, min<int32_t>(LCD_HEIGHT, y1));
+  return {(uint16_t)x0, (uint16_t)y0, (uint16_t)(x1 - x0), (uint16_t)(y1 - y0)};
+}
+
+static FallbackSourceRect fullFallbackSourceRect(uint16_t srcW, uint16_t srcH) {
+  return {0, 0, srcW, srcH};
+}
+
+static FallbackSourceRect unionFallbackSourceRect(const FallbackSourceRect &a,
+                                                  const FallbackSourceRect &b,
+                                                  uint16_t srcW, uint16_t srcH) {
+  const uint16_t left = min(a.x, b.x);
+  const uint16_t top = min(a.y, b.y);
+  const uint16_t right = min<uint16_t>(srcW, max<uint16_t>(a.x + a.width, b.x + b.width));
+  const uint16_t bottom = min<uint16_t>(srcH, max<uint16_t>(a.y + a.height, b.y + b.height));
+  return {left, top, (uint16_t)(right - left), (uint16_t)(bottom - top)};
+}
+
+static uint8_t expandRgb565Red(uint16_t color) {
+  return (uint8_t)(((color >> 11) & 0x1f) * 255U / 31U);
+}
+
+static uint8_t expandRgb565Green(uint16_t color) {
+  return (uint8_t)(((color >> 5) & 0x3f) * 255U / 63U);
+}
+
+static uint8_t expandRgb565Blue(uint16_t color) {
+  return (uint8_t)((color & 0x1f) * 255U / 31U);
+}
+
+static uint16_t packRgb565(uint8_t red, uint8_t green, uint8_t blue) {
+  return (uint16_t)(((uint16_t)(red & 0xf8) << 8)
+    | ((uint16_t)(green & 0xfc) << 3) | (blue >> 3));
+}
+
+static bool nearFallbackColor(uint16_t a, uint16_t b) {
+  const int redDiff = abs((int)expandRgb565Red(a) - (int)expandRgb565Red(b));
+  const int greenDiff = abs((int)expandRgb565Green(a) - (int)expandRgb565Green(b));
+  const int blueDiff = abs((int)expandRgb565Blue(a) - (int)expandRgb565Blue(b));
+  return redDiff <= 12 && greenDiff <= 12 && blueDiff <= 12;
+}
+
+static uint16_t normalizeFallbackPixel(const uint8_t *pixel) {
+  if (!pixel || !pixel[2]) return C_BLACK;
+  const uint16_t color = (uint16_t)(pixel[0] | ((uint16_t)pixel[1] << 8));
+  if (gifPlayer.backgroundKeyValid && nearFallbackColor(color, gifPlayer.backgroundKey)) {
+    return C_BLACK;
+  }
+
+  // Older presence GIFs still contain the original orange body palette. Move
+  // only that narrow coral range toward the requested gray-pink tone, while
+  // leaving already-correct reaction GIF colors and colored accessories alone.
+  const uint8_t red = expandRgb565Red(color);
+  const uint8_t green = expandRgb565Green(color);
+  const uint8_t blue = expandRgb565Blue(color);
+  if (red >= 215 && red <= 245 && green >= 100 && green <= 180
+      && blue >= 80 && blue <= 150 && red - green >= 60
+      && green - blue <= 60) {
+    const int mappedRed = max(0, (int)red - 14);
+    const int mappedGreen = min(255, (int)green + 2);
+    const int mappedBlue = min(255, (int)blue + 4);
+    return packRgb565((uint8_t)mappedRed, (uint8_t)mappedGreen, (uint8_t)mappedBlue);
+  }
+  return color;
+}
+
+static void drawGifFrameToCanvas(const FallbackSourceRect *dirtySource) {
   if (!gifPlayer.ready || !gifPlayer.gif || !gifPlayer.gif->canvas) return;
   uint16_t *fb = canvas->getFramebuffer();
   if (!fb) return;
   const uint32_t outW = LCD_WIDTH;
-  const uint32_t outH = LCD_HEIGHT;
   const uint32_t srcW = gifPlayer.width;
   const uint32_t srcH = gifPlayer.height;
   const uint8_t *src = gifPlayer.gif->canvas;
-  activeFallbackDrawRect = fallbackDrawRectFor(gifPlayer.path);
-  if (activeFallbackDrawRect.x + activeFallbackDrawRect.width > LCD_WIDTH) {
-    activeFallbackDrawRect.width = LCD_WIDTH - activeFallbackDrawRect.x;
-  }
-  if (activeFallbackDrawRect.y + activeFallbackDrawRect.height > LCD_HEIGHT) {
-    activeFallbackDrawRect.height = LCD_HEIGHT - activeFallbackDrawRect.y;
-  }
 
-  // Only touch the envelope occupied by the fallback pet. The full canvas is
-  // cleared once when a state changes, then this local rectangle is reused on
-  // every animation frame.
-  canvas->fillRect(activeFallbackDrawRect.x, activeFallbackDrawRect.y,
-                   activeFallbackDrawRect.width, activeFallbackDrawRect.height, C_BLACK);
-
-  // Keep the offline GIF at the same visual scale as the desktop mirror.
-  // Fixed-point stepping avoids a floating-point division for every pixel.
   const int32_t gifScaleNumerator = 131;
   const int32_t gifScaleDenominator = 100;
   const int32_t sourceAnchorX = (int32_t)srcW / 2;
@@ -1097,41 +1213,52 @@ static void drawGifFrameToCanvas() {
   const int32_t sourceVisibleBottomY = 273;
   const int32_t targetVisibleBottomY = 346;
   const int64_t xDenominator = (int64_t)outW * gifScaleNumerator;
-  const int64_t yDenominator = (int64_t)outH * gifScaleNumerator;
+  const int64_t yDenominator = (int64_t)LCD_HEIGHT * gifScaleNumerator;
   const int64_t xStepFixed = (((int64_t)srcW * gifScaleDenominator) << 16) / xDenominator;
   const int64_t yStepFixed = (((int64_t)srcH * gifScaleDenominator) << 16) / yDenominator;
   const int64_t firstSourceYFixed = ((int64_t)sourceVisibleBottomY << 16)
     + ((int64_t)0 - targetVisibleBottomY) * yStepFixed;
 
-  for (uint32_t y = activeFallbackDrawRect.y;
-       y < activeFallbackDrawRect.y + activeFallbackDrawRect.height; y++) {
+  const bool fullRedraw = !dirtySource;
+  FallbackDrawRect drawRect = fullRedraw
+    ? fallbackDrawRectFor(gifPlayer.path)
+    : fallbackRectFromSource(*dirtySource, gifPlayer.width, gifPlayer.height,
+                             xStepFixed, yStepFixed, firstSourceYFixed);
+  if (drawRect.x + drawRect.width > LCD_WIDTH) drawRect.width = LCD_WIDTH - drawRect.x;
+  if (drawRect.y + drawRect.height > LCD_HEIGHT) drawRect.height = LCD_HEIGHT - drawRect.y;
+  activeFallbackDrawRect = drawRect;
+
+  for (uint32_t y = drawRect.y; y < drawRect.y + drawRect.height; y++) {
     const int32_t sy = (int32_t)((firstSourceYFixed + (int64_t)y * yStepFixed) >> 16);
-    uint16_t *dst = fb + y * outW + activeFallbackDrawRect.x;
+    uint16_t *dst = fb + y * outW + drawRect.x;
     if (sy < 0 || sy >= (int32_t)srcH) {
-      for (uint32_t x = 0; x < activeFallbackDrawRect.width; x++) dst[x] = C_BLACK;
+      for (uint32_t x = 0; x < drawRect.width; x++) dst[x] = C_BLACK;
       continue;
     }
     const uint8_t *row = src + (uint32_t)sy * srcW * 3;
     int64_t sourceXFixed = ((int64_t)sourceAnchorX << 16)
-      + ((int64_t)activeFallbackDrawRect.x - targetAnchorX) * xStepFixed;
-    for (uint32_t x = 0; x < activeFallbackDrawRect.width; x++) {
+      + ((int64_t)drawRect.x - targetAnchorX) * xStepFixed;
+    for (uint32_t x = 0; x < drawRect.width; x++) {
       const int32_t sx = (int32_t)(sourceXFixed >> 16);
       if (sx < 0 || sx >= (int32_t)srcW) {
         dst[x] = C_BLACK;
       } else {
         const uint8_t *px = row + (uint32_t)sx * 3;
-        dst[x] = px[2] ? (uint16_t)(px[0] | ((uint16_t)px[1] << 8)) : C_BLACK;
+        dst[x] = normalizeFallbackPixel(px);
       }
       sourceXFixed += xStepFixed;
     }
   }
-  drawEyeOverlayIfNeeded();
+  if (fullRedraw || selectedVisualFile.endsWith("clawd-idle-follow.svg")) {
+    drawEyeOverlayIfNeeded();
+  }
+  gifPlayer.fullRedraw = false;
 }
 
 static bool renderResourceState(PetState st) {
   const char *path = wantedGifPath();
   if (!path || !loadGifPlayer(path)) return false;
-  drawGifFrameToCanvas();
+  drawGifFrameToCanvas(nullptr);
   return true;
 }
 
@@ -2328,9 +2455,10 @@ static PetState charToState(char c) {
 static PetState charToState(char c);
 
 static void resetAnimationForVisual() {
-  stateStartMs = millis();
+  const unsigned long resetAtMs = millis();
+  stateStartMs = resetAtMs;
   animFrame = 0;
-  lastFrameMs = 0;
+  lastFrameMs = resetAtMs;
   // Host-rendered frames own the canvas while the mirror is active. Keep its
   // delta-frame base intact when a state packet arrives.
   if (frameMirrorActive) return;
@@ -2339,7 +2467,7 @@ static void resetAnimationForVisual() {
   canvas->fillScreen(C_BLACK);
   const char *path = wantedGifPath();
   if (!frameMirrorActive && path && loadGifPlayer(path)) {
-    drawGifFrameToCanvas();
+    drawGifFrameToCanvas(nullptr);
     flushCanvasFast();
   }
 }
@@ -2845,24 +2973,42 @@ void loop() {
     if (frameDelay < 10) frameDelay = 10;
   }
   if (now - lastFrameMs >= frameDelay) {
-    const unsigned long elapsed = now - lastFrameMs;
-    // Keep the animation clock independent of render and QSPI flush time.
-    // If the board was briefly busy, discard excessive backlog instead of
-    // producing a visible pause followed by a burst of catch-up frames.
-    lastFrameMs = elapsed > frameDelay * 3UL ? now : lastFrameMs + frameDelay;
+    // Never catch up with a burst of GIF frames. The display and input loop
+    // share one task, so a slow flush must advance the animation clock from
+    // the completed frame and leave time for touch and button polling.
+    lastFrameMs = now;
     animFrame++;
     const char *wanted = wantedGifPath();
+    bool loadedThisPass = false;
     if (wanted && (!gifPlayer.ready || strcmp(gifPlayer.path, wanted) != 0)) {
-      loadGifPlayer(wanted);
+      loadedThisPass = loadGifPlayer(wanted);
     }
+
     if (gifPlayer.ready && gifPlayer.gif && wanted) {
-      int next = gd_get_frame(gifPlayer.gif);
-      if (next == 0) {
-        gd_rewind(gifPlayer.gif);
-        next = gd_get_frame(gifPlayer.gif);
+      bool fullRedraw = loadedThisPass || gifPlayer.fullRedraw;
+      FallbackSourceRect dirtySource = fullFallbackSourceRect(gifPlayer.width, gifPlayer.height);
+      if (!fullRedraw) {
+        const FallbackSourceRect previousSource = {
+          gifPlayer.gif->fx, gifPlayer.gif->fy,
+          gifPlayer.gif->fw, gifPlayer.gif->fh
+        };
+        const uint8_t previousDisposal = gifPlayer.gif->gce.disposal;
+        int next = gd_get_frame(gifPlayer.gif);
+        if (next == 0) {
+          gd_rewind(gifPlayer.gif);
+          next = gd_get_frame(gifPlayer.gif);
+          fullRedraw = true;
+        } else if (next > 0) {
+          dirtySource = {gifPlayer.gif->fx, gifPlayer.gif->fy,
+                         gifPlayer.gif->fw, gifPlayer.gif->fh};
+          if (previousDisposal == 2 || previousDisposal == 3) {
+            dirtySource = unionFallbackSourceRect(previousSource, dirtySource,
+                                                  gifPlayer.width, gifPlayer.height);
+          }
+        }
+        if (next > 0) gd_render_frame(gifPlayer.gif, gifPlayer.gif->canvas);
       }
-      if (next > 0) gd_render_frame(gifPlayer.gif, gifPlayer.gif->canvas);
-      drawGifFrameToCanvas();
+      drawGifFrameToCanvas(fullRedraw ? nullptr : &dirtySource);
     } else {
       renderState(currentState, animFrame);
     }
