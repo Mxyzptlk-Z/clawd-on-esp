@@ -2916,8 +2916,15 @@ void setup() {
                 fsOk ? (unsigned)SPIFFS.totalBytes() : 0U,
                 fsOk ? (unsigned)SPIFFS.usedBytes() : 0U);
 
+  // Draw the first fallback frame before the first physical flush. The old
+  // startup sequence flushed a fully black canvas, then loaded the GIF on the
+  // first loop iteration, which created a visible black flash after boot.
   canvas->fillScreen(C_BLACK);
+  if (fsOk && loadGifPlayer("/clawd-idle.gif")) {
+    drawGifFrameToCanvas(nullptr);
+  }
   flushCanvasFast();
+  lastFrameMs = millis();
 
   loadWifiPreferences();
   connectSavedWifi();
