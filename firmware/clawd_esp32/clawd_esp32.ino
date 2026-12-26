@@ -2808,10 +2808,9 @@ static void onWifiConnected() {
     WiFi.softAPdisconnect(true);
     wifiApActive = false;
   }
-  if (!frameMirrorActive && !frameHeaderPos) {
-    canvas->fillScreen(C_BLACK);
-    flushCanvasFast();
-  }
+  // Keep the current fallback frame visible while WLAN finishes connecting.
+  // Clearing and flushing here caused a black flash a few seconds after boot,
+  // before the desktop mirror had sent its first accepted frame.
 }
 
 static void handleNetworkControl() {
