@@ -259,6 +259,7 @@ static uint16_t frameDirtyMinX[LCD_HEIGHT], frameDirtyMaxX[LCD_HEIGHT];
 static uint16_t frameDirtyGroupCount = 0;
 static unsigned long frameParserLastByteMs = 0, lastMirrorFrameMs = 0;
 static bool frameMirrorActive = false;
+static uint8_t frameWarmupFramesToSkip = 1;
 static void flushCanvasFast();
 static void flushCanvasRect(uint16_t x, uint16_t y, uint16_t width, uint16_t height);
 static void flushFrameDirtySpans();
@@ -853,6 +854,15 @@ static void finishFramePacket() {
     length = output;
   }
   if (!applyFrameRuns(runs, length)) return rejectFrame("reject");
+  // The first complete capture after the desktop window becomes ready can be
+  // a transitional frame while Electron finishes painting its transparent
+  // window. Keep the visible fallback GIF for this warm-up packet and ask the
+  // desktop to resend a complete frame. Once mirroring is active, every full
+  // frame is accepted normally, including a valid black background.
+  if (framePacketType == FRAME_FULL && frameWarmupFramesToSkip > 0) {
+    frameWarmupFramesToSkip--;
+    return rejectFrame("warmup");
+  }
   const uint32_t flushStartUs = micros();
   frameDirtyGroupCount = 0;
   if (framePacketType == FRAME_FULL) flushCanvasFast();
@@ -2972,6 +2982,7 @@ void loop() {
   if (frameMirrorActive && now - lastMirrorFrameMs >= 1500UL) {
     frameMirrorActive = false;
     frameBaseSource = FRAME_INPUT_NONE;
+    frameWarmupFramesToSkip = 1;
     resetAnimationForVisual();
   }
   uint32_t frameDelay = 100;
