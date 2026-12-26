@@ -617,11 +617,35 @@ gd_render_frame(gd_GIF *gif, uint8_t *buffer)
     render_frame_rect(gif, buffer);
 }
 
+static void
+reset_canvas_for_rewind(gd_GIF *gif)
+{
+    if (!gif || !gif->canvas) return;
+
+    // Start every GIF loop from the same transparent logical background used
+    // by gd_open_gif(). Without this reset, disposal=3 and transparent first
+    // frames could reuse pixels left over from the previous loop.
+    uint8_t *bgcolor = &gif->gct.colors[gif->bgindex * 3];
+    const lv_color_t background = lv_color_make(bgcolor[0], bgcolor[1], bgcolor[2]);
+    const size_t pixels = (size_t)gif->width * gif->height;
+    for (size_t i = 0; i < pixels; i++) {
+        gif->canvas[i * 3 + 0] = background.full & 0xff;
+        gif->canvas[i * 3 + 1] = (background.full >> 8) & 0xff;
+        gif->canvas[i * 3 + 2] = 0x00;
+    }
+    memset(gif->frame, gif->bgindex, pixels);
+    memset(&gif->gce, 0, sizeof(gif->gce));
+    gif->palette = &gif->gct;
+    gif->fx = gif->fy = gif->fw = gif->fh = 0;
+}
+
 void
 gd_rewind(gd_GIF *gif)
 {
+    if (!gif) return;
     gif->loop_count = -1;
     f_gif_seek(gif, gif->anim_start, LV_FS_SEEK_SET);
+    reset_canvas_for_rewind(gif);
 }
 
 void
