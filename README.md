@@ -63,6 +63,41 @@ FULL_FLASH=1 SKIP_BUILD=1 ./tools/flash.sh /dev/cu.usbmodem1101
 SKIP_BUILD=1 ./tools/flash.sh /dev/cu.usbmodem1101
 ```
 
+## Complete desktop mirror setup
+
+The repository now includes the complete ESP32 desktop-mirror integration without redistributing the full Clawd on Desk source tree. Users can install the firmware and connect the official Clawd source with one setup command.
+
+If Clawd on Desk is already available locally:
+
+```bash
+./tools/setup-desktop.sh /path/to/clawd-on-desk
+./tools/start-desktop.sh /path/to/clawd-on-desk
+```
+
+To let the repository download the official Clawd on Desk source into a separate user directory:
+
+```bash
+./tools/setup-desktop.sh --clone
+./tools/start-desktop.sh "$HOME/.clawd-on-esp/clawd-on-desk"
+```
+
+The setup command installs the Python transport dependency, copies the ESP32 encoder, frame mirror, and USB/WLAN sink into the selected Clawd source directory, and applies the small `src/main.js` integration. It creates a backup at `src/main.js.before-esp32`. The original Clawd source remains outside this repository and is never committed here.
+
+The desktop launcher uses this transport policy by default:
+
+- USB is preferred when the board is connected.
+- WLAN is used when USB is unavailable and `CLAWD_ESP32_HOST` is set.
+- The board and computer must be on the same WLAN for the wireless path.
+
+For a fixed WLAN hostname, start it like this:
+
+```bash
+CLAWD_ESP32_HOST=clawd-XXXX.local \
+  ./tools/start-desktop.sh /path/to/clawd-on-desk
+```
+
+The exact composited Clawd window is captured by the desktop app, so SVG/SMIL animations, accessories, eye tracking, touch reactions, and button reactions use the same visual source as the computer.
+
 ## WLAN setup, wireless control, and OTA
 
 The standalone firmware now has its own WLAN setup flow and does not need the original Waveshare desktop to connect to a network.
@@ -142,6 +177,9 @@ This repository contains the standalone Clawd firmware and does not include the 
 
 - `firmware/clawd_esp32` contains the standalone Arduino firmware, GIF decoder, board configuration, custom partition table, and GIF fallback assets.
 - `bridge` contains the WebSocket-to-USB or WebSocket-to-WLAN status bridge.
+- `desktop` contains the complete ESP32 desktop-mirror integration package and installer.
+- `tools/setup-desktop.sh` installs the desktop integration into an existing or freshly cloned Clawd on Desk source tree.
+- `tools/start-desktop.sh` starts Clawd on Desk with USB-preferred, WLAN-fallback mirroring.
 - `tools/build.sh` installs pinned dependencies, compiles the firmware, and creates the SPIFFS image.
 - `tools/flash.sh` detects the serial port and flashes bootloader, partition table, application, and SPIFFS.
 - `tools/ota.sh` uploads a newly built application over WLAN without erasing saved WLAN credentials or GIF assets.
@@ -158,7 +196,7 @@ python3 bridge/bridge.py --help
 
 ## Excluded from this repository
 
-- The Electron `clawd-on-desk` source tree
+- The Electron `clawd-on-desk` source tree itself. The setup script can clone it locally from the official repository, then apply the integration package from `desktop`.
 - Local dependency directories and build outputs
 - Device Flash backups
 - Prebuilt firmware binaries and local logs
