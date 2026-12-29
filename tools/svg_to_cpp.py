@@ -5,6 +5,7 @@
 解析 <rect> 和 <circle>，正确处理 fill 继承（<g fill=...> 分组）。
 输出 CrabRect 数组（rect）+ 圆点数组（circle）。
 """
+import argparse
 import re, sys, os
 
 # 颜色名 → RGB565（16 位）
@@ -123,7 +124,10 @@ def emit(name, rects, circles, scale=16, filter_body=True):
 
 
 if __name__ == '__main__':
-    svg_dir = r"C:/Users/zhaoxs3/AppData/Local/Programs/Clawd on Desk/resources/app.asar.unpacked/assets/svg"
+    parser = argparse.ArgumentParser(description="Convert Clawd SVG assets into Arduino drawing code")
+    parser.add_argument("svg_dir", help="directory containing the Clawd SVG assets")
+    args = parser.parse_args()
+    svg_dir = os.path.abspath(args.svg_dir)
     # 需要精确复刻的动作（附加元素部分）
     targets = [
         # (SVG 文件名, 生成的函数名)

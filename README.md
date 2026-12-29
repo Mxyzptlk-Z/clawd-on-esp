@@ -108,22 +108,7 @@ The standalone firmware now has its own WLAN setup flow and does not need the or
 4. Select the WLAN, enter its password, and save. The credentials are stored in the ESP32 NVS and survive reboot.
 5. After it joins the WLAN, the device exposes a control socket on TCP port `23335` and a setup/status page on HTTP port `80`.
 
-The device advertises an mDNS name such as `clawd-XXXX.local`, where `XXXX` is the last four hexadecimal digits of that device MAC address. The bridge can send Clawd state and visual commands over WLAN, so the normal bridge process no longer needs the USB cable:
-
-```bash
-python3 -m pip install websocket-client
-# Add pyserial too when using the USB fallback
-python3 -m pip install pyserial
-python3 bridge/bridge.py \
-  --pair P59B-A80W \
-  --device-host clawd-XXXX.local
-```
-
-The USB path remains available as a fallback:
-
-```bash
-python3 bridge/bridge.py --pair P59B-A80W --serial /dev/cu.usbmodem1101
-```
+The device advertises an mDNS name such as `clawd-XXXX.local`, where `XXXX` is the last four hexadecimal digits of that device MAC address. The desktop mirror uses the same USB-preferred, WLAN-fallback transport described in the desktop setup section above. Its Python dependency is installed by `tools/setup-desktop.sh`.
 
 The HTTP page also provides an OTA update form. From the repository, update the application without erasing WLAN settings or the GIF partition:
 
@@ -169,30 +154,20 @@ Without the desktop mirror, these reactions use the bundled GIF files locally. W
 
 ## Current firmware scope
 
-The current flashable firmware is the standalone Clawd display and transport prototype. It includes the ESP32 firmware, GIF fallback animations, host-rendered frame protocol, WLAN setup, OTA application updates, and USB or WLAN state bridges.
+The current flashable firmware is the standalone Clawd display and transport implementation. It includes the ESP32 firmware, GIF fallback animations, host-rendered frame protocol, WLAN setup, OTA application updates, and USB/WLAN frame transport.
 
 This repository contains the standalone Clawd firmware and does not include the original factory desktop or Brookesia source. Flashing `tools/flash.sh` installs the standalone Clawd firmware and does not preserve the original desktop applications. WLAN setup in the standalone firmware is implemented independently of the original desktop.
 
 ## Repository contents
 
 - `firmware/clawd_esp32` contains the standalone Arduino firmware, GIF decoder, board configuration, custom partition table, and GIF fallback assets.
-- `bridge` contains the WebSocket-to-USB or WebSocket-to-WLAN status bridge.
 - `desktop` contains the complete ESP32 desktop-mirror integration package and installer.
 - `tools/setup-desktop.sh` installs the desktop integration into an existing or freshly cloned Clawd on Desk source tree.
 - `tools/start-desktop.sh` starts Clawd on Desk with USB-preferred, WLAN-fallback mirroring.
 - `tools/build.sh` installs pinned dependencies, compiles the firmware, and creates the SPIFFS image.
 - `tools/flash.sh` detects the serial port and flashes bootloader, partition table, application, and SPIFFS.
 - `tools/ota.sh` uploads a newly built application over WLAN without erasing saved WLAN credentials or GIF assets.
-- `tools` also contains the SVG-to-Arduino helper and generated drawing snippets used during development.
-
-## Optional bridge dependencies
-
-```bash
-python3 -m pip install websocket-client
-# Add pyserial too when using the USB fallback
-python3 -m pip install pyserial
-python3 bridge/bridge.py --help
-```
+- `tools` also contains the fallback GIF cleanup script and the optional SVG conversion utility.
 
 ## Excluded from this repository
 

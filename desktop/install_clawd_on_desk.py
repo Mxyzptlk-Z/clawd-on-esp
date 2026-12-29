@@ -98,6 +98,28 @@ def patch_main(main_file: Path) -> bool:
             fail(f"无法在 {main_file} 找到 LAN bridge 插入位置")
         text = text.replace(lan_marker, lan_marker + SNIPPET + "\n", 1)
 
+    visual_export = """    // The ESP32 integration needs the exact visual currently committed by the
+    // renderer, including idle variants, one-shot reactions, mini mode, and
+    // eye tracking.
+    getVisual: () => {
+      const visual = getDisplayedVisualTuple();
+      return {
+        state: visual.displayState || _state.getCurrentState(),
+        logicalState: _state.getCurrentState(),
+        file: visual.file || _state.getCurrentSvg(),
+        source: visual.source || "state",
+        mini: !!(_mini && typeof _mini.getMiniMode === "function" && _mini.getMiniMode()),
+        eyeX: _esp32EyeOffsetX,
+        eyeY: _esp32EyeOffsetY,
+      };
+    },
+"""
+    if 'getVisual: () => {' not in text:
+        preview_marker = '    permissionObservation: _perm && _perm.permissionObservation,\n'
+        if preview_marker not in text:
+            fail(f"无法在 {main_file} 找到 mobile preview 配置位置")
+        text = text.replace(preview_marker, preview_marker + visual_export, 1)
+
     if 'app.on("will-quit", () => stopEsp32FrameMirror());' not in text:
         quit_marker = 'app.on("will-quit", () => '
         index = text.find(quit_marker)
