@@ -26,13 +26,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             platform: macos
             arch: arm64
             build_script: build:mac:arm64
             sink_name: esp32-frame-sink
             asset_name: clawd-on-esp-desktop-macos-arm64.zip
-          - os: macos-13
+          - os: macos-15-intel
             platform: macos
             arch: x64
             build_script: build:mac:x64
