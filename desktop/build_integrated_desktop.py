@@ -64,7 +64,9 @@ def main() -> int:
 
         npm_install = [npm_command, "ci"] if (target / "package-lock.json").exists() else [npm_command, "install"]
         run(npm_install, cwd=target)
-        run([npm_command, "run", args.build_script], cwd=target)
+        # The workflow uploads stable artifacts in its publish job. Disable
+        # electron-builder's implicit tag-based GitHub upload here.
+        run([npm_command, "run", args.build_script, "--", "--publish", "never"], cwd=target)
 
         print(f"Integrated desktop build complete: {target / 'dist'}")
         return 0
