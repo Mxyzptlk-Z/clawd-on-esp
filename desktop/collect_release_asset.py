@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select an electron-builder artifact and give it the stable release name."""
+"""Select an electron-builder artifact and optionally rename it for a release."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dist-dir", type=Path, required=True)
     parser.add_argument("--platform", choices=("macos", "windows", "linux"), required=True)
-    parser.add_argument("--asset-name", required=True)
+    parser.add_argument('--asset-name', help="optional output name. Omit this to preserve electron-builder's original name")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
 
@@ -26,7 +26,7 @@ def main() -> int:
         raise SystemExit(f"No {args.platform} release artifact found in {args.dist_dir}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    target = args.output_dir / args.asset_name
+    target = args.output_dir / (args.asset_name or candidates[0].name)
     shutil.copy2(candidates[0], target)
     print(target)
     return 0

@@ -82,7 +82,9 @@ The app uses USB automatically when the ESP32 is connected. When WLAN should be 
 
 A desktop release contains the frame mirror, the transport helper, touch feedback, physical button feedback, and the exact Clawd window capture path. The frame transport helper is bundled into the app, so the installed app does not require Python, npm, or a Clawd source checkout.
 
-The desktop releases are built by `.github/workflows/release.yml`. The workflow checks out the upstream Clawd source in a temporary build directory, applies the integration package, bundles the frame transport helper, and publishes platform-specific artifacts. The upstream source is used during the maintainer build and is not committed to this repository.
+The integrated desktop app keeps the original Clawd on Desk identity. Its product name is `Clawd on Desk`, its application ID remains `com.clawd.on-desk`, and Electron Builder keeps the original platform-specific artifact names such as `Clawd-on-Desk-1.7.0-arm64.zip` and `Clawd-on-Desk-Setup-1.7.0-x64.exe`. The ESP32 integration is an additional bundled capability.
+
+The desktop releases are built by `.github/workflows/release.yml`. The workflow checks out the upstream Clawd source in a temporary build directory, applies the integration package, bundles the frame transport helper, and publishes the original Electron Builder artifact names. The installer resolves the correct versioned artifact from the release metadata. The upstream source is used during the maintainer build and is not committed to this repository.
 
 ## Developer source integration
 

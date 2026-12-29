@@ -46,10 +46,11 @@ done
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 command -v uname >/dev/null 2>&1 || fail "uname is required"
+command -v python3 >/dev/null 2>&1 || fail "python3 is required to resolve the original Clawd on Desk release artifact"
 
 case "$(uname -s)" in
-  Darwin) platform="macos"; extension="zip" ;;
-  Linux) platform="linux"; extension="AppImage" ;;
+  Darwin) platform="macos" ;;
+  Linux) platform="linux" ;;
   MINGW*|MSYS*|CYGWIN*)
     fail "Use install.ps1 from PowerShell on Windows"
     ;;
@@ -61,16 +62,15 @@ case "$(uname -m)" in
   *) fail "Unsupported CPU architecture: $(uname -m)" ;;
 esac
 
-asset="clawd-on-esp-desktop-${platform}-${architecture}.${extension}"
-if [[ "$RELEASE_TAG" == "latest" ]]; then
-  download_url="https://github.com/${OWNER}/${REPOSITORY}/releases/latest/download/${asset}"
-else
-  download_url="https://github.com/${OWNER}/${REPOSITORY}/releases/download/${RELEASE_TAG}/${asset}"
-fi
+download_url="$(python3 "$ROOT_DIR/tools/resolve_release_asset.py" \
+  --release "$RELEASE_TAG" \
+  --platform "$platform" \
+  --architecture "$architecture")"
+asset="${download_url##*/}"
 
 mkdir -p "$DOWNLOAD_DIR"
 archive="$DOWNLOAD_DIR/$asset"
-printf 'Downloading integrated Clawd on Desk for %s/%s\n' "$platform" "$architecture"
+printf 'Downloading the original Clawd on Desk artifact for %s/%s\n' "$platform" "$architecture"
 curl --fail --location --retry 3 --output "$archive" "$download_url"
 
 if [[ "$platform" == "macos" ]]; then

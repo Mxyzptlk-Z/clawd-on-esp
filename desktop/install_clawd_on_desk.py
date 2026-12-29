@@ -59,10 +59,16 @@ def patch_package_json(package_file: Path, frame_sink_name: str | None, release_
             "to": frame_sink_name,
         })
 
-    if release_build:
-        build["appId"] = "com.clawd.on-desk.esp32"
+    # The integrated app is the original Clawd on Desk application with an
+    # additional ESP32 mirror resource. Keep the upstream identity and
+    # platform-specific artifact names unchanged. This migration removes
+    # overrides written by older versions of this installer.
+    if build.get("appId") == "com.clawd.on-desk.esp32":
+        build["appId"] = "com.clawd.on-desk"
+    if build.get("productName") == "Clawd on Desk (ESP32)":
         build["productName"] = "Clawd on Desk"
-        build["artifactName"] = "Clawd-on-Desk-ESP32-${version}-${arch}.${ext}"
+    if build.get("artifactName") == "Clawd-on-Desk-ESP32-${version}-${arch}.${ext}":
+        build.pop("artifactName", None)
 
     updated = json.dumps(package, ensure_ascii=False, indent=2) + "\n"
     if updated == original:
@@ -246,7 +252,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Install Clawd on Desk mirror integration")
     parser.add_argument("clawd_dir", help="Clawd on Desk source directory")
     parser.add_argument("--frame-sink", type=Path, help="PyInstaller-built frame sink executable to bundle")
-    parser.add_argument("--release-build", action="store_true", help="set the integrated app id and product name")
+    parser.add_argument("--release-build", action="store_true", help="kept for compatibility while migrating older ESP32 overrides")
     args = parser.parse_args()
     install(Path(args.clawd_dir), args.frame_sink, args.release_build)
     return 0
