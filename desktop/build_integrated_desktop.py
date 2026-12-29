@@ -33,8 +33,9 @@ def main() -> int:
 
     if shutil.which("git") is None:
         raise SystemExit("git is required")
-    if shutil.which("npm") is None:
-        raise SystemExit("npm is required")
+    npm_command = "npm.cmd" if os.name == "nt" else "npm"
+    if shutil.which(npm_command) is None:
+        raise SystemExit(f"{npm_command} is required")
 
     sink = args.frame_sink.expanduser().resolve()
     if not sink.is_file():
@@ -61,9 +62,9 @@ def main() -> int:
             "--release-build",
         ])
 
-        npm_install = ["npm", "ci"] if (target / "package-lock.json").exists() else ["npm", "install"]
+        npm_install = [npm_command, "ci"] if (target / "package-lock.json").exists() else [npm_command, "install"]
         run(npm_install, cwd=target)
-        run(["npm", "run", args.build_script], cwd=target)
+        run([npm_command, "run", args.build_script], cwd=target)
 
         print(f"Integrated desktop build complete: {target / 'dist'}")
         return 0

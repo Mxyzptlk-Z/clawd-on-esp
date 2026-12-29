@@ -61,7 +61,7 @@ def patch_package_json(package_file: Path, frame_sink_name: str | None, release_
 
     if release_build:
         build["appId"] = "com.clawd.on-desk.esp32"
-        build["productName"] = "Clawd on Desk (ESP32)"
+        build["productName"] = "Clawd on Desk ESP32"
         build["artifactName"] = "Clawd-on-Desk-ESP32-${version}-${arch}.${ext}"
 
     updated = json.dumps(package, ensure_ascii=False, indent=2) + "\n"
