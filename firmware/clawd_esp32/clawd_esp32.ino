@@ -1196,12 +1196,15 @@ static uint16_t normalizeFallbackPixel(const uint8_t *pixel) {
   const uint8_t red = expandRgb565Red(color);
   const uint8_t green = expandRgb565Green(color);
   const uint8_t blue = expandRgb565Blue(color);
-  if (red >= 215 && red <= 245 && green >= 100 && green <= 180
-      && blue >= 80 && blue <= 150 && red - green >= 60
-      && green - blue <= 60) {
-    const int mappedRed = max(0, (int)red - 14);
-    const int mappedGreen = min(255, (int)green + 2);
-    const int mappedBlue = min(255, (int)blue + 4);
+  // Keep the already-correct gray-pink palette unchanged. Only the older
+  // orange palette has a red-green gap this large. This avoids recoloring
+  // later idle frames darker than the first frame at the loop boundary.
+  if (red >= 195 && red <= 245 && green >= 95 && green <= 180
+      && blue >= 75 && blue <= 155 && red - green >= 78
+      && green - blue <= 65) {
+    const int mappedRed = max(0, (int)red - 15);
+    const int mappedGreen = min(255, (int)green + 1);
+    const int mappedBlue = min(255, (int)blue + 5);
     return packRgb565((uint8_t)mappedRed, (uint8_t)mappedGreen, (uint8_t)mappedBlue);
   }
   return color;
