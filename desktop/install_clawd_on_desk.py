@@ -61,7 +61,7 @@ def patch_package_json(package_file: Path, frame_sink_name: str | None, release_
 
     if release_build:
         build["appId"] = "com.clawd.on-desk.esp32"
-        build["productName"] = "Clawd on Desk ESP32"
+        build["productName"] = "Clawd on Desk"
         build["artifactName"] = "Clawd-on-Desk-ESP32-${version}-${arch}.${ext}"
 
     updated = json.dumps(package, ensure_ascii=False, indent=2) + "\n"
@@ -243,7 +243,7 @@ def install(target: Path, frame_sink: Path | None, release_build: bool) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Install Clawd on Desk ESP32 mirror integration")
+    parser = argparse.ArgumentParser(description="Install Clawd on Desk mirror integration")
     parser.add_argument("clawd_dir", help="Clawd on Desk source directory")
     parser.add_argument("--frame-sink", type=Path, help="PyInstaller-built frame sink executable to bundle")
     parser.add_argument("--release-build", action="store_true", help="set the integrated app id and product name")
