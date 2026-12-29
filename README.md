@@ -2,22 +2,19 @@
 
 Clawd desktop pet integration work for the Waveshare ESP32-S3-Touch-AMOLED-2.16.
 
-## Can someone clone this repository and flash it directly?
+## Can someone clone this repository and use it directly?
 
-After installing `arduino-cli` once, yes. The repository now contains the custom partition table, dependency installation logic, firmware build, SPIFFS asset packaging, and full-flash upload scripts.
+Yes. The regular user flow downloads the integrated desktop release and can also flash the prebuilt firmware bundle. The source build path remains available for development.
 
-The shortest macOS or Linux flow is
+For a blank ESP32-S3, the shortest macOS or Linux flow is
 
 ```bash
 git clone https://github.com/Mxyzptlk-Z/clawd-on-esp.git
 cd clawd-on-esp
-
-# Install arduino-cli once. macOS with Homebrew
-brew install arduino-cli
-
-# Connect a blank ESP32-S3 and install the complete firmware
-FULL_FLASH=1 ./tools/flash.sh
+./install.sh --full-flash
 ```
+
+For a board that already has this firmware, use `./install.sh --flash` to update the application and GIF assets while preserving NVS and WLAN credentials. The flashing options use the prebuilt firmware from the matching GitHub Release, so `arduino-cli` is not needed for regular installation.
 
 For a blank board, use `FULL_FLASH=1 ./tools/flash.sh` so the bootloader, partition table, application, and GIF assets are written. After the first install, use `./tools/flash.sh` for application and GIF updates while preserving the NVS partition, including saved WLAN credentials. Use full flash again only for a deliberately reset device.
 
@@ -63,40 +60,53 @@ FULL_FLASH=1 SKIP_BUILD=1 ./tools/flash.sh /dev/cu.usbmodem1101
 SKIP_BUILD=1 ./tools/flash.sh /dev/cu.usbmodem1101
 ```
 
-## Complete desktop mirror setup
+## One-command desktop installation
 
-The repository now includes the complete ESP32 desktop-mirror integration without redistributing the full Clawd on Desk source tree. Users can install the firmware and connect the official Clawd source with one setup command.
+For regular users, the repository is designed to work with an integrated desktop release. The release contains Clawd on Desk with the ESP32 mirror already compiled into the app. The original Clawd source is not needed at runtime.
 
-If Clawd on Desk is already available locally:
+Clone the repository and run the installer
+
+```bash
+git clone https://github.com/Mxyzptlk-Z/clawd-on-esp.git
+cd clawd-on-esp
+./install.sh
+```
+
+The installer detects macOS or Linux and the CPU architecture, downloads the matching desktop package from GitHub Releases, installs it, and writes the default USB-preferred transport configuration. Windows users can run `install.ps1` from PowerShell.
+
+The app uses USB automatically when the ESP32 is connected. When WLAN should be available as a fallback, save the device hostname once
+
+```bash
+./install.sh --configure-wlan clawd-XXXX.local
+```
+
+A desktop release contains the frame mirror, the transport helper, touch feedback, physical button feedback, and the exact Clawd window capture path. The frame transport helper is bundled into the app, so the installed app does not require Python, npm, or a Clawd source checkout.
+
+The desktop releases are built by `.github/workflows/release.yml`. The workflow checks out the upstream Clawd source in a temporary build directory, applies the integration package, bundles the frame transport helper, and publishes platform-specific artifacts. The upstream source is used during the maintainer build and is not committed to this repository.
+
+## Developer source integration
+
+Developers can still integrate the ESP32 mirror into a local Clawd on Desk checkout
 
 ```bash
 ./tools/setup-desktop.sh /path/to/clawd-on-desk
 ./tools/start-desktop.sh /path/to/clawd-on-desk
 ```
 
-To let the repository download the official Clawd on Desk source into a separate user directory:
+The setup command copies the ESP32 encoder, frame mirror, and USB/WLAN sink into the selected Clawd source directory. It applies the small `src/main.js` integration and creates a backup at `src/main.js.before-esp32`. This path is useful for development and debugging. It is not required by users of the integrated desktop release.
+
+To build a release locally, first build the frame transport helper, then run the integrated desktop builder with the desired upstream build script
 
 ```bash
-./tools/setup-desktop.sh --clone
-./tools/start-desktop.sh "$HOME/.clawd-on-esp/clawd-on-desk"
+python3 -m pip install -r desktop/requirements-build.txt
+python3 desktop/build_frame_sink.py --output-dir build/desktop
+python3 desktop/build_integrated_desktop.py \
+  --upstream-ref main \
+  --frame-sink build/desktop/esp32-frame-sink \
+  --build-script build:mac:arm64
 ```
 
-The setup command installs the Python transport dependency, copies the ESP32 encoder, frame mirror, and USB/WLAN sink into the selected Clawd source directory, and applies the small `src/main.js` integration. It creates a backup at `src/main.js.before-esp32`. The original Clawd source remains outside this repository and is never committed here.
-
-The desktop launcher uses this transport policy by default:
-
-- USB is preferred when the board is connected.
-- WLAN is used when USB is unavailable and `CLAWD_ESP32_HOST` is set.
-- The board and computer must be on the same WLAN for the wireless path.
-
-For a fixed WLAN hostname, start it like this:
-
-```bash
-CLAWD_ESP32_HOST=clawd-XXXX.local \
-  ./tools/start-desktop.sh /path/to/clawd-on-desk
-```
-
-The exact composited Clawd window is captured by the desktop app, so SVG/SMIL animations, accessories, eye tracking, touch reactions, and button reactions use the same visual source as the computer.
+The generated app includes the ESP32 frame sink as an extra resource and uses the same USB-preferred, WLAN-fallback policy as the release installer.
 
 ## WLAN setup, wireless control, and OTA
 
@@ -161,9 +171,10 @@ This repository contains the standalone Clawd firmware and does not include the 
 ## Repository contents
 
 - `firmware/clawd_esp32` contains the standalone Arduino firmware, GIF decoder, board configuration, custom partition table, and GIF fallback assets.
-- `desktop` contains the complete ESP32 desktop-mirror integration package and installer.
-- `tools/setup-desktop.sh` installs the desktop integration into an existing or freshly cloned Clawd on Desk source tree.
-- `tools/start-desktop.sh` starts Clawd on Desk with USB-preferred, WLAN-fallback mirroring.
+- `desktop` contains the complete ESP32 desktop-mirror integration package, frame sink builder, release builder, and installer.
+- `install.sh` installs the integrated desktop release for regular users.
+- `tools/setup-desktop.sh` installs the desktop integration into an existing Clawd on Desk source tree for development.
+- `tools/start-desktop.sh` starts a source checkout with USB-preferred, WLAN-fallback mirroring.
 - `tools/build.sh` installs pinned dependencies, compiles the firmware, and creates the SPIFFS image.
 - `tools/flash.sh` detects the serial port and flashes bootloader, partition table, application, and SPIFFS.
 - `tools/ota.sh` uploads a newly built application over WLAN without erasing saved WLAN credentials or GIF assets.
@@ -171,10 +182,10 @@ This repository contains the standalone Clawd firmware and does not include the 
 
 ## Excluded from this repository
 
-- The Electron `clawd-on-desk` source tree itself. The setup script can clone it locally from the official repository, then apply the integration package from `desktop`.
+- The Electron `clawd-on-desk` source tree itself. Release builds use it temporarily and users receive the integrated desktop package.
 - Local dependency directories and build outputs
 - Device Flash backups
-- Prebuilt firmware binaries and local logs
+- Local logs
 
 ## Source and asset notices
 

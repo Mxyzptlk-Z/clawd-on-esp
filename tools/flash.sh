@@ -12,7 +12,7 @@ fail() {
   exit 1
 }
 
-find_esptool() {
+find_esptool_path() {
   if command -v esptool >/dev/null 2>&1; then
     command -v esptool
     return 0
@@ -57,8 +57,17 @@ for required_file in \
   [[ -f "$required_file" ]] || fail "Missing build artifact $(basename "$required_file"). Run tools/build.sh first."
 done
 
-ESPTOOL="$(find_esptool || true)"
-[[ -n "$ESPTOOL" ]] || fail "esptool was not found. Run tools/build.sh first so the ESP32 toolchain is installed."
+ESPTOOL_PATH="$(find_esptool_path || true)"
+if [[ -n "$ESPTOOL_PATH" ]]; then
+  ESPTOOL_CMD=("$ESPTOOL_PATH")
+else
+  FLASH_PYTHON="${CLAWD_ESP32_FLASH_PYTHON:-$ROOT_DIR/.flash-venv/bin/python}"
+  if [[ -x "$FLASH_PYTHON" ]] && "$FLASH_PYTHON" -c 'import esptool' >/dev/null 2>&1; then
+    ESPTOOL_CMD=("$FLASH_PYTHON" -m esptool)
+  else
+    fail "esptool was not found. Install the ESP32 toolchain or provide CLAWD_ESP32_FLASH_PYTHON."
+  fi
+fi
 
 if [[ "$FULL_FLASH" == "1" ]]; then
   printf 'About to erase the full 16 MB Flash on %s and install the standalone Clawd firmware.\n' "$PORT"
@@ -66,7 +75,7 @@ if [[ "$FULL_FLASH" == "1" ]]; then
   printf 'Press Ctrl-C within 5 seconds to cancel.\n'
   sleep 5
 
-  "$ESPTOOL" \
+  "${ESPTOOL_CMD[@]}" \
     --chip esp32s3 \
     --port "$PORT" \
     --baud "$BAUD" \
@@ -84,7 +93,7 @@ if [[ "$FULL_FLASH" == "1" ]]; then
     0x610000 "$BUILD_DIR/clawd_esp32.spiffs.bin"
 else
   printf 'Updating application and GIF assets on %s while preserving NVS/WLAN settings.\n' "$PORT"
-  "$ESPTOOL" \
+  "${ESPTOOL_CMD[@]}" \
     --chip esp32s3 \
     --port "$PORT" \
     --baud "$BAUD" \

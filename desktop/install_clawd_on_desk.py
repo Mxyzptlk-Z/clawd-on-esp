@@ -2,12 +2,17 @@
 """Install the ESP32 mirror integration into a Clawd on Desk source checkout.
 
 The repository stores only this integration package. It never copies the full
-Clawd source into the ESP32 repository.
+Clawd source into the ESP32 repository. A release build can optionally include
+an already-built frame-sink executable so the packaged desktop app has no
+Python runtime dependency.
 """
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import shutil
+import stat
 import sys
 from pathlib import Path
 
@@ -26,6 +31,43 @@ def copy_file(source: Path, target: Path) -> bool:
     if target.exists() and target.read_bytes() == source_bytes:
         return False
     target.write_bytes(source_bytes)
+    try:
+        target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    except OSError:
+        pass
+    return True
+
+
+def patch_package_json(package_file: Path, frame_sink_name: str | None, release_build: bool) -> bool:
+    package = json.loads(package_file.read_text(encoding="utf-8"))
+    original = json.dumps(package, ensure_ascii=False, indent=2) + "\n"
+    build = package.setdefault("build", {})
+
+    if frame_sink_name:
+        extra_resources = build.setdefault("extraResources", [])
+        if not isinstance(extra_resources, list):
+            fail(f"{package_file} 的 build.extraResources 不是数组")
+        extra_resources[:] = [
+            item for item in extra_resources
+            if not (
+                isinstance(item, dict)
+                and str(item.get("to", "")) in {"esp32-frame-sink", "esp32-frame-sink.exe"}
+            )
+        ]
+        extra_resources.append({
+            "from": f".clawd-on-esp/{frame_sink_name}",
+            "to": frame_sink_name,
+        })
+
+    if release_build:
+        build["appId"] = "com.clawd.on-desk.esp32"
+        build["productName"] = "Clawd on Desk (ESP32)"
+        build["artifactName"] = "Clawd-on-Desk-ESP32-${version}-${arch}.${ext}"
+
+    updated = json.dumps(package, ensure_ascii=False, indent=2) + "\n"
+    if updated == original:
+        return False
+    package_file.write_text(updated, encoding="utf-8")
     return True
 
 
@@ -92,7 +134,15 @@ def patch_main(main_file: Path) -> bool:
             fail(f"无法在 {main_file} 找到 sendToRenderer()")
         text = text.replace(send_marker, send_marker + eye_update, 1)
 
-    if 'let _esp32FrameMirror = null;' not in text:
+    if 'let _esp32FrameMirror = null;' in text:
+        # Refresh an earlier installation in place. This keeps developer
+        # checkouts upgradeable when the packaged sink or transport policy
+        # changes between releases.
+        integration_start = text.find('let _esp32EyeOffsetX = 0;\n')
+        integration_end = text.find('let _mobilePreviewReconcileRevision = 0;')
+        if integration_start >= 0 and integration_end > integration_start:
+            text = text[:integration_start] + SNIPPET.rstrip() + "\n" + text[integration_end:]
+    else:
         lan_marker = '// ── LAN WebSocket bridge for PWA mobile clients (lazy-loaded) ──\n'
         if lan_marker not in text:
             fail(f"无法在 {main_file} 找到 LAN bridge 插入位置")
@@ -142,7 +192,7 @@ def patch_main(main_file: Path) -> bool:
     return True
 
 
-def install(target: Path) -> None:
+def install(target: Path, frame_sink: Path | None, release_build: bool) -> None:
     target = target.expanduser().resolve()
     if not target.is_dir():
         fail(f"Clawd on Desk 目录不存在：{target}")
@@ -152,7 +202,7 @@ def install(target: Path) -> None:
         fail(f"{target} 不是可识别的 Clawd on Desk 源码目录，需要 package.json 和 src/main.js")
 
     try:
-        package_name = __import__("json").loads(package_file.read_text(encoding="utf-8")).get("name")
+        package_name = json.loads(package_file.read_text(encoding="utf-8")).get("name")
     except Exception as exc:
         fail(f"无法读取 {package_file}：{exc}")
     if package_name != "clawd-on-desk":
@@ -164,8 +214,20 @@ def install(target: Path) -> None:
             copied.append(f"src/{name}")
     if copy_file(REPO_ROOT / "desktop" / "esp32_serial_frame_sink.py", target / "tools" / "esp32_serial_frame_sink.py"):
         copied.append("tools/esp32_serial_frame_sink.py")
-    patched = patch_main(main_file)
-    if patched:
+
+    sink_name = None
+    if frame_sink is not None:
+        frame_sink = frame_sink.expanduser().resolve()
+        if not frame_sink.is_file():
+            fail(f"frame sink 不存在：{frame_sink}")
+        sink_name = "esp32-frame-sink.exe" if frame_sink.suffix.lower() == ".exe" else "esp32-frame-sink"
+        sink_target = target / ".clawd-on-esp" / sink_name
+        if copy_file(frame_sink, sink_target):
+            copied.append(f".clawd-on-esp/{sink_name}")
+
+    if patch_package_json(package_file, sink_name, release_build):
+        copied.append("package.json")
+    if patch_main(main_file):
         copied.append("src/main.js")
 
     print(f"ESP32 mirror integration installed in {target}")
@@ -175,14 +237,18 @@ def install(target: Path) -> None:
             print(f"  - {item}")
     else:
         print("Already installed, no source changes were needed.")
+    if sink_name:
+        print(f"Bundled frame sink: {sink_name}")
     print(f"Backup: {main_file.with_suffix(main_file.suffix + '.before-esp32')}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Install Clawd on Desk ESP32 mirror integration")
     parser.add_argument("clawd_dir", help="Clawd on Desk source directory")
+    parser.add_argument("--frame-sink", type=Path, help="PyInstaller-built frame sink executable to bundle")
+    parser.add_argument("--release-build", action="store_true", help="set the integrated app id and product name")
     args = parser.parse_args()
-    install(Path(args.clawd_dir))
+    install(Path(args.clawd_dir), args.frame_sink, args.release_build)
     return 0
 
 

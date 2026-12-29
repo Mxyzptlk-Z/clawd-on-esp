@@ -64,29 +64,59 @@ function endEsp32ButtonLong() {
   sendRawToRenderer("end-drag-reaction");
 }
 
+function resolveEsp32FrameSink() {
+  const candidates = [];
+  if (app && app.isPackaged && process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, "esp32-frame-sink"));
+    candidates.push(path.join(process.resourcesPath, "esp32-frame-sink.exe"));
+  }
+  candidates.push(path.join(__dirname, "..", ".clawd-on-esp", "esp32-frame-sink"));
+  candidates.push(path.join(__dirname, "..", ".clawd-on-esp", "esp32-frame-sink.exe"));
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) return { command: candidate, args: [] };
+    } catch {}
+  }
+
+  const script = path.join(__dirname, "..", "tools", "esp32_serial_frame_sink.py");
+  const python = process.env.CLAWD_ESP32_PYTHON
+    || (process.platform === "win32" ? "python" : "python3");
+  return { command: python, args: [script] };
+}
+
+function loadEsp32MirrorConfig() {
+  const configPath = process.env.CLAWD_ESP32_CONFIG
+    || path.join(app.getPath("home"), ".clawd-on-esp", "config.json");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 function startEsp32FrameMirrorIfConfigured() {
-  const transportMode = process.env.CLAWD_ESP32_TRANSPORT || "usb";
-  const serialPath = process.env.CLAWD_ESP32_SERIAL || "auto";
-  const wlanHost = process.env.CLAWD_ESP32_HOST || "";
-  const wlanPort = process.env.CLAWD_ESP32_PORT || "23335";
+  const fileConfig = loadEsp32MirrorConfig();
+  const transportMode = process.env.CLAWD_ESP32_TRANSPORT || fileConfig.transport || "auto";
+  const serialPath = process.env.CLAWD_ESP32_SERIAL || fileConfig.serial || "auto";
+  const wlanHost = process.env.CLAWD_ESP32_HOST || fileConfig.host || "";
+  const wlanPort = process.env.CLAWD_ESP32_PORT || String(fileConfig.port || "23335");
   if (!serialPath && transportMode === "usb") return false;
   if (!serialPath && transportMode === "auto" && !wlanHost) return false;
   if (transportMode === "wlan" && !wlanHost) return false;
   if (_esp32FrameMirror) return false;
-  const sinkScript = path.join(__dirname, "..", "tools", "esp32_serial_frame_sink.py");
-  const pythonPath = process.env.CLAWD_ESP32_PYTHON
-    || path.join(__dirname, "..", "..", "clawd-esp32", ".venv", "bin", "python");
   try {
     const { spawn } = require("node:child_process");
+    const sinkRuntime = resolveEsp32FrameSink();
     const sinkArgs = [
-      sinkScript,
+      ...sinkRuntime.args,
       "--serial", serialPath,
       "--baud", process.env.CLAWD_ESP32_BAUD || "8000000",
       "--transport", transportMode,
       "--port", wlanPort,
     ];
     if (wlanHost) sinkArgs.push("--host", wlanHost);
-    _esp32FrameSinkProcess = spawn(pythonPath, sinkArgs, {
+    _esp32FrameSinkProcess = spawn(sinkRuntime.command, sinkArgs, {
       stdio: ["pipe", "pipe", "pipe"],
     });
     _esp32FrameSinkProcess.stderr.on("data", (chunk) => console.warn(String(chunk).trimEnd()));
@@ -155,7 +185,7 @@ function startEsp32FrameMirrorIfConfigured() {
     if (win && win.webContents && typeof win.webContents.once === "function") {
       win.webContents.once("did-finish-load", () => _esp32FrameMirror && _esp32FrameMirror.start());
     }
-    console.log(`Clawd ESP32 frame mirror enabled mode=${transportMode} usb=${serialPath} wlan=${wlanHost || "disabled"}`);
+    console.log(`Clawd ESP32 frame mirror enabled mode=${transportMode} usb=${serialPath} wlan=${wlanHost || "disabled"} sink=${sinkRuntime.command}`);
     return true;
   } catch (err) {
     console.warn("Clawd ESP32 frame mirror failed to start:", err && err.message);
